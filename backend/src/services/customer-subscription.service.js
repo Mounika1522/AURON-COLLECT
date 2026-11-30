@@ -177,7 +177,15 @@ export const recordCapturedCustomerPayment = async (
   now = new Date()
 ) => {
   if (payment.status === "PAID") return { status: "ALREADY_PAID" };
-  if (payment.status !== "CREATED") return { status: "PAYMENT_NOT_PAYABLE" };
+  if (
+    payment.status !== "CREATED" &&
+    !(
+      ["PROCESSING", "FAILED"].includes(payment.status) &&
+      payment.renewalSourceSubscriptionId
+    )
+  ) {
+    return { status: "PAYMENT_NOT_PAYABLE" };
+  }
 
   if (
     typeof providerPayment?.id !== "string" ||
@@ -199,7 +207,7 @@ export const recordCapturedCustomerPayment = async (
   const paidAt =
     providerDate && Number.isFinite(providerDate.getTime()) ? providerDate : now;
   const updated = await tx.customerSubscriptionPayment.updateMany({
-    where: { id: payment.id, status: "CREATED" },
+    where: { id: payment.id, status: payment.status },
     data: {
       status: "PAID",
       razorpayPaymentId: providerPayment.id,

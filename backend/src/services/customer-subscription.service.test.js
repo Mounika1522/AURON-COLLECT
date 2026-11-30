@@ -244,3 +244,134 @@ test("only a matching captured provider payment can activate the customer subscr
   assert.equal(duplicate.status, "ALREADY_PAID");
   assert.equal(writes.length, writeCount);
 });
+
+test("a delayed captured renewal payment can settle from PROCESSING exactly once", async () => {
+  const payment = {
+    id: "customer-renewal-payment",
+    status: "PROCESSING",
+    renewalSourceSubscriptionId: "source-subscription",
+    organisationId: "org-1",
+    customerId: "customer-1",
+    subscriptionId: "replacement-subscription",
+    amount: 125,
+    currency: "INR",
+    razorpayOrderId: "order_test_renewal",
+    razorpayPaymentId: null,
+    periodStart: new Date("2026-01-01T00:00:00.000Z"),
+    periodEnd: new Date("2026-02-01T00:00:00.000Z"),
+    planName: "Professional",
+    billingCycle: "MONTHLY",
+    taxTerms: "Tax not inferred."
+  };
+  const writes = [];
+  const tx = {
+    customerSubscriptionPayment: {
+      updateMany: async ({ where, data }) => {
+        writes.push(["payment", where, data]);
+        return { count: 1 };
+      }
+    },
+    customer: {
+      findUnique: async () => ({ name: "Customer", email: "billing@example.test" })
+    },
+    customerPortalAccount: {
+      findUnique: async () => ({ fullName: "Portal Customer", email: "portal@example.test" })
+    },
+    customerSubscription: {
+      update: async ({ data }) => writes.push(["subscription", data]),
+      updateMany: async ({ data }) => writes.push(["source-subscription", data])
+    },
+    customerSubscriptionInvoice: {
+      create: async () => writes.push(["invoice"])
+    },
+    customerSubscriptionReceipt: {
+      create: async () => writes.push(["receipt"])
+    },
+    auditLog: { create: async () => writes.push(["audit"]) }
+  };
+  const providerPayment = {
+    id: "pay_test_captured",
+    order_id: payment.razorpayOrderId,
+    status: "captured",
+    currency: "INR",
+    amount: 12500,
+    created_at: 1767225600,
+    method: "card"
+  };
+
+  const result = await recordCapturedCustomerPayment(tx, payment, providerPayment);
+  assert.equal(result.status, "ACTIVE");
+  assert.ok(writes.some(([kind, where, data]) =>
+    kind === "payment" &&
+    where.status === "PROCESSING" &&
+    data.status === "PAID"
+  ));
+  assert.ok(writes.some(([kind, data]) =>
+    kind === "source-subscription" && data.status === "EXPIRED"
+  ));
+  const writeCount = writes.length;
+  assert.equal(
+    (await recordCapturedCustomerPayment(
+      tx,
+      { ...payment, status: "PAID" },
+      providerPayment
+    )).status,
+    "ALREADY_PAID"
+  );
+  assert.equal(writes.length, writeCount);
+});
+
+test("a confirmed captured customer renewal can recover from a stale FAILED state", async () => {
+  const payment = {
+    id: "customer-renewal-payment",
+    status: "FAILED",
+    renewalSourceSubscriptionId: "source-subscription",
+    organisationId: "org-1",
+    customerId: "customer-1",
+    subscriptionId: "replacement-subscription",
+    amount: 125,
+    currency: "INR",
+    razorpayOrderId: "order_test_renewal",
+    razorpayPaymentId: null,
+    periodStart: new Date("2026-01-01T00:00:00.000Z"),
+    periodEnd: new Date("2026-02-01T00:00:00.000Z"),
+    planName: "Professional",
+    billingCycle: "MONTHLY",
+    taxTerms: "Tax not inferred."
+  };
+  const writes = [];
+  const tx = {
+    customerSubscriptionPayment: {
+      updateMany: async ({ where, data }) => {
+        writes.push(["payment", where, data]);
+        return { count: 1 };
+      }
+    },
+    customer: { findUnique: async () => ({ name: "Customer", email: "billing@example.test" }) },
+    customerPortalAccount: {
+      findUnique: async () => ({ fullName: "Portal Customer", email: "portal@example.test" })
+    },
+    customerSubscription: {
+      update: async ({ data }) => writes.push(["subscription", data]),
+      updateMany: async ({ data }) => writes.push(["source-subscription", data])
+    },
+    customerSubscriptionInvoice: { create: async () => ({ id: "invoice-1" }) },
+    customerSubscriptionReceipt: { create: async () => ({ id: "receipt-1" }) },
+    auditLog: { create: async () => ({ id: "audit-1" }) }
+  };
+
+  const result = await recordCapturedCustomerPayment(tx, payment, {
+    id: "pay_test_captured",
+    order_id: payment.razorpayOrderId,
+    status: "captured",
+    currency: "INR",
+    amount: 12500
+  });
+
+  assert.equal(result.status, "ACTIVE");
+  assert.ok(writes.some(([kind, where, data]) =>
+    kind === "payment" &&
+    where.status === "FAILED" &&
+    data.status === "PAID"
+  ));
+});

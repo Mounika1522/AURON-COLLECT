@@ -1,0 +1,56 @@
+name: CI and production health
+
+on:
+  push:
+  pull_request:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - run: npm ci
+      - run: npm run test:dashboard-date-range
+      - run: npm run build
+
+  backend:
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Run backend tests without database integration tests
+        run: find src -type f -name '*.test.js' ! -name '*.integration.test.js' -print0 | xargs -0 node --test
+
+  production-health:
+    if: ${{ vars.PRODUCTION_HEALTH_URL != '' && github.event_name != 'pull_request' && (github.event_name != 'push' || github.ref == 'refs/heads/main') }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check production API health
+        env:
+          HEALTH_URL: ${{ vars.PRODUCTION_HEALTH_URL }}
+        run: |
+          response="$(curl --fail --show-error --silent \
+            --retry 5 --retry-delay 10 --retry-connrefused --retry-max-time 120 \
+            "$HEALTH_URL")"
+          printf '%s\n' "$response" | jq --exit-status '.success == true' >/dev/null

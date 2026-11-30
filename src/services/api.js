@@ -1,12 +1,16 @@
 const API_BASE_URL = import.meta.env.VITE_API_URL;
 
 export async function apiRequest(endpoint, options = {}) {
+  const headers = new Headers(options.headers || {});
+  headers.delete("Authorization");
+  if (!headers.has("Content-Type")) {
+    headers.set("Content-Type", "application/json");
+  }
+
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     ...options,
-    headers: {
-      "Content-Type": "application/json",
-      ...options.headers,
-    },
+    credentials: "include",
+    headers,
   });
 
   const data = await response.json();
@@ -21,11 +25,9 @@ export async function apiRequest(endpoint, options = {}) {
   return data;
 }
 
-export async function apiDownload(endpoint, token) {
+export async function apiDownload(endpoint) {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-    headers: {
-      Authorization: `Bearer ${token}`,
-    },
+    credentials: "include",
   });
 
   if (!response.ok) {

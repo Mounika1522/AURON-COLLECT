@@ -3,6 +3,11 @@ import prisma from "../config/prisma.js";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { isStrongStaffPassword } from "../services/staff-password-policy.js";
+import {
+  clearCustomerAuthCookie,
+  clearStaffAuthCookie,
+  setStaffAuthCookie
+} from "../services/auth-cookie.service.js";
 
 // Generate JWT Token
 const generateToken = (user) => {
@@ -94,11 +99,12 @@ export const register = async (req, res) => {
     });
 
     const token = generateToken(result.user);
+    clearCustomerAuthCookie(res);
+    setStaffAuthCookie(res, token);
 
     return res.status(201).json({
       success: true,
       message: "Registration successful",
-      token,
       user: {
         id: result.user.id,
         name: result.user.name,
@@ -171,11 +177,12 @@ export const login = async (req, res) => {
     }
 
     const token = generateToken(user);
+    clearCustomerAuthCookie(res);
+    setStaffAuthCookie(res, token);
 
     return res.status(200).json({
       success: true,
       message: "Login successful",
-      token,
       user: {
         id: user.id,
         name: user.name,
@@ -278,10 +285,11 @@ export const changePassword = async (req, res) => {
     }
 
     const token = generateToken({ ...user, password, sessionVersion });
+    clearCustomerAuthCookie(res);
+    setStaffAuthCookie(res, token);
     return res.status(200).json({
       success: true,
-      message: "Password changed successfully. Other active sessions have been signed out.",
-      token
+      message: "Password changed successfully. Other active sessions have been signed out."
     });
   } catch (error) {
     console.error("Staff password change failed:", error.code || error.name);
@@ -290,4 +298,13 @@ export const changePassword = async (req, res) => {
       message: "Unable to change your password. Please try again."
     });
   }
+};
+
+export const logout = async (req, res) => {
+  clearStaffAuthCookie(res);
+  clearCustomerAuthCookie(res);
+  return res.status(200).json({
+    success: true,
+    message: "You have been signed out."
+  });
 };

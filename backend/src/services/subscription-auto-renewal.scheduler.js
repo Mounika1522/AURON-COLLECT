@@ -54,6 +54,27 @@ const customerCyclePrice = (subscription) => {
 
 const renewalIdempotencyKey = (subscriptionId, dueAt, attempt) =>
   `auto-renew:${subscriptionId}:${dueAt.getTime()}:${attempt}`;
+const RENEWAL_RECONCILIATION_GRACE_MS = 30 * 60 * 1000;
+
+const isStaleRenewalPayment = (payment, now) =>
+  payment.updatedAt instanceof Date &&
+  payment.updatedAt.getTime() <= now.getTime() - RENEWAL_RECONCILIATION_GRACE_MS;
+
+const fetchRenewalOrderPayments = async (razorpay, orderId) => {
+  const response = await razorpay.orders.fetchPayments(orderId);
+  if (!Array.isArray(response?.items)) {
+    throw new Error("Razorpay returned an invalid order payment list.");
+  }
+  if (response.items.some((providerPayment) => providerPayment?.order_id !== orderId)) {
+    throw new Error("Razorpay returned a payment for a different renewal order.");
+  }
+  return response.items;
+};
+
+const isRenewalOrderUnpaid = async (razorpay, orderId) => {
+  const providerOrder = await razorpay.orders.fetch(orderId);
+  return ["created", "attempted"].includes(providerOrder?.status);
+};
 
 const claimOrganizationRenewal = async (subscription, now, db) =>
   db.$transaction(async (tx) => {
@@ -184,10 +205,32 @@ const markRenewalFailed = async (kind, payment, now, db, errorCode = "RENEWAL_FA
   const sourceId = payment.renewalSourceSubscriptionId;
 
   const result = await db.$transaction(async (tx) => {
-    await tx[paymentModel].updateMany({
-      where: { id: payment.id, status: { in: ["CREATING", "CREATED"] } },
-      data: { status: "FAILED", errorCode }
+    let currentPayment = await tx[paymentModel].findUnique({
+      where: { id: payment.id },
+      select: { status: true }
     });
+    if (!currentPayment || currentPayment.status === "PAID") {
+      return { pastDue: false };
+    }
+
+    if (currentPayment.status !== "FAILED") {
+      const failed = await tx[paymentModel].updateMany({
+        where: {
+          id: payment.id,
+          status: { in: ["CREATING", "CREATED", "PROCESSING"] }
+        },
+        data: { status: "FAILED", errorCode }
+      });
+      if (failed.count !== 1) {
+        currentPayment = await tx[paymentModel].findUnique({
+          where: { id: payment.id },
+          select: { status: true }
+        });
+        if (currentPayment?.status !== "FAILED") {
+          return { pastDue: false };
+        }
+      }
+    }
     if (kind === "customer") {
       await tx.customerSubscription.updateMany({
         where: { id: payment.subscriptionId, status: "PENDING" },
@@ -285,25 +328,30 @@ const executeRenewal = async (kind, payment, razorpay, now, db) => {
     ? amountInPaise(payment.amount)
     : customerAmountInPaise(payment.amount);
   let order;
-  try {
-    order = await razorpay.orders.create({
-      amount,
-      currency: payment.currency,
-      receipt: payment.id,
-      notes: { renewalPaymentId: payment.id }
-    });
-    if (
-      typeof order?.id !== "string" ||
-      !order.id ||
-      order.amount !== amount ||
-      order.currency !== payment.currency
-    ) {
-      throw new Error("Razorpay renewal order did not match the billing record.");
+  if (payment.razorpayOrderId) {
+    order = { id: payment.razorpayOrderId };
+  } else {
+    try {
+      order = await razorpay.orders.create({
+        amount,
+        currency: payment.currency,
+        receipt: payment.id,
+        notes: { renewalPaymentId: payment.id }
+      });
+      if (
+        typeof order?.id !== "string" ||
+        !order.id ||
+        order.amount !== amount ||
+        order.currency !== payment.currency
+      ) {
+        throw new Error("Razorpay renewal order did not match the billing record.");
+      }
+      Object.assign(payment, await setOrderCreated(payment, order, paymentModel, db));
+    } catch (error) {
+      await markRenewalFailed(kind, payment, now, db, "RENEWAL_ORDER_FAILED");
+      payment.status = "FAILED";
+      throw error;
     }
-    payment = await setOrderCreated(payment, order, paymentModel, db);
-  } catch (error) {
-    await markRenewalFailed(kind, payment, now, db, "RENEWAL_ORDER_FAILED");
-    throw error;
   }
 
   let customer;
@@ -317,12 +365,74 @@ const executeRenewal = async (kind, payment, razorpay, now, db) => {
       db,
       "RAZORPAY_CUSTOMER_FETCH_FAILED"
     );
+    payment.status = "FAILED";
     throw error;
   }
   if (!customer?.email || !customer?.contact) {
     await markRenewalFailed(kind, payment, now, db, "RAZORPAY_CUSTOMER_DETAILS_MISSING");
+    payment.status = "FAILED";
     return { status: "FAILED" };
   }
+
+  const orderPayments = await fetchRenewalOrderPayments(razorpay, order.id);
+  const capturedPayments = orderPayments.filter(
+    (providerPayment) => providerPayment.status === "captured"
+  );
+  if (capturedPayments.length > 1) {
+    throw new Error("Razorpay order has multiple captured renewal payments.");
+  }
+  if (capturedPayments.length === 1) {
+    const capture = await db.$transaction((tx) =>
+      kind === "organization"
+        ? recordCapturedPayment(tx, payment, capturedPayments[0], now)
+        : recordCapturedCustomerPayment(tx, payment, capturedPayments[0], now)
+    );
+    if (capture.status === "PAYMENT_MISMATCH") {
+      throw new Error("Razorpay renewal payment did not match its billing record.");
+    }
+    if (capture.status === "PAID" || capture.status === "ACTIVE") {
+      await sendRenewalReceipt(kind, payment, db);
+      return { status: "PAID" };
+    }
+    return { status: capture.status };
+  }
+  if (
+    orderPayments.some((providerPayment) =>
+      ["created", "authorized"].includes(providerPayment.status)
+    )
+  ) {
+    await markRenewalProcessing(payment, paymentModel, db);
+    return { status: "PROCESSING" };
+  }
+  if (
+    orderPayments.length > 0 &&
+    orderPayments.every((providerPayment) => providerPayment.status === "failed")
+  ) {
+    if (!(await isRenewalOrderUnpaid(razorpay, order.id))) {
+      await markRenewalProcessing(payment, paymentModel, db);
+      return { status: "PROCESSING" };
+    }
+    await markRenewalFailed(kind, payment, now, db, "RENEWAL_CHARGE_FAILED");
+    payment.status = "FAILED";
+    return { status: "FAILED" };
+  }
+  if (orderPayments.length > 0) {
+    await markRenewalProcessing(payment, paymentModel, db);
+    return { status: "PROCESSING" };
+  }
+
+  const claimed = await db[paymentModel].updateMany({
+    where: { id: payment.id, status: "CREATED" },
+    data: { status: "PROCESSING" }
+  });
+  if (claimed.count !== 1) {
+    const current = await db[paymentModel].findUnique({
+      where: { id: payment.id },
+      select: { status: true }
+    });
+    return { status: current?.status || "PROCESSING" };
+  }
+  payment.status = "PROCESSING";
 
   let recurringPayment;
   try {
@@ -340,12 +450,8 @@ const executeRenewal = async (kind, payment, razorpay, now, db) => {
       })
     );
   } catch (error) {
-    if (Number(error.statusCode) >= 400 && Number(error.statusCode) < 500) {
-      await markRenewalFailed(kind, payment, now, db, "RENEWAL_CHARGE_FAILED");
-    } else {
-      console.error("Razorpay recurring charge outcome is pending:", error.code || error.name);
-    }
-    throw error;
+    console.error("Razorpay recurring charge outcome is pending:", error.code || error.name);
+    return { status: "PROCESSING" };
   }
 
   const paymentId =
@@ -356,8 +462,7 @@ const executeRenewal = async (kind, payment, razorpay, now, db) => {
   }
   const providerPayment = await razorpay.payments.fetch(paymentId);
   if (providerPayment?.status === "failed") {
-    await markRenewalFailed(kind, payment, now, db, "RENEWAL_CHARGE_FAILED");
-    return { status: "FAILED" };
+    return { status: "PROCESSING" };
   }
   if (providerPayment?.status !== "captured") {
     return { status: "PROCESSING" };
@@ -375,6 +480,18 @@ const executeRenewal = async (kind, payment, razorpay, now, db) => {
     return { status: capture.status };
   }
 
+  await sendRenewalReceipt(kind, payment, db);
+  return { status: "PAID" };
+};
+
+const markRenewalProcessing = async (payment, paymentModel, db) => {
+  await db[paymentModel].updateMany({
+    where: { id: payment.id, status: { in: ["CREATED", "FAILED"] } },
+    data: { status: "PROCESSING" }
+  });
+};
+
+const sendRenewalReceipt = async (kind, payment, db) => {
   try {
     if (kind === "organization") {
       await sendOrganizationSubscriptionReceiptEmail(payment.id);
@@ -395,7 +512,96 @@ const executeRenewal = async (kind, payment, razorpay, now, db) => {
   } catch (error) {
     console.error("Auto-renewal receipt email failed:", error.code || error.name);
   }
-  return { status: "PAID" };
+};
+
+const recoverStaleRenewal = async (kind, payment, razorpay, now, db) => {
+  const paymentModel = kind === "organization"
+    ? "billingPayment"
+    : "customerSubscriptionPayment";
+  if (payment.status !== "PROCESSING") {
+    if (payment.status !== "FAILED") {
+      return executeRenewal(kind, payment, razorpay, now, db);
+    }
+  }
+
+  if (!payment.razorpayOrderId) {
+    if (payment.status === "FAILED") {
+      await markRenewalFailed(kind, payment, now, db, payment.errorCode || "RENEWAL_FAILED");
+      return { status: "FAILED" };
+    }
+    const reset = await db[paymentModel].updateMany({
+      where: {
+        id: payment.id,
+        status: "PROCESSING",
+        updatedAt: { lte: new Date(now.getTime() - RENEWAL_RECONCILIATION_GRACE_MS) }
+      },
+      data: { status: "CREATING" }
+    });
+    if (reset.count !== 1) return { status: "PROCESSING" };
+    return executeRenewal(kind, { ...payment, status: "CREATING" }, razorpay, now, db);
+  }
+
+  const orderPayments = await fetchRenewalOrderPayments(
+    razorpay,
+    payment.razorpayOrderId
+  );
+  if (orderPayments.some((providerPayment) =>
+    ["created", "authorized"].includes(providerPayment.status)
+  )) {
+    return { status: "PROCESSING" };
+  }
+  const capturedPayments = orderPayments.filter(
+    (providerPayment) => providerPayment.status === "captured"
+  );
+  if (capturedPayments.length > 1) {
+    throw new Error("Razorpay order has multiple captured renewal payments.");
+  }
+  if (capturedPayments.length === 1) {
+    const capture = await db.$transaction((tx) =>
+      kind === "organization"
+        ? recordCapturedPayment(tx, payment, capturedPayments[0], now)
+        : recordCapturedCustomerPayment(tx, payment, capturedPayments[0], now)
+    );
+    if (capture.status === "PAYMENT_MISMATCH") {
+      throw new Error("Razorpay renewal payment did not match its billing record.");
+    }
+    if (capture.status === "PAID" || capture.status === "ACTIVE") {
+      await sendRenewalReceipt(kind, payment, db);
+      return { status: "PAID" };
+    }
+    return { status: capture.status };
+  }
+  if (
+    orderPayments.length > 0 &&
+    orderPayments.every((providerPayment) => providerPayment.status === "failed")
+  ) {
+    if (!(await isRenewalOrderUnpaid(razorpay, payment.razorpayOrderId))) {
+      await markRenewalProcessing(payment, paymentModel, db);
+      return { status: "PROCESSING" };
+    }
+    await markRenewalFailed(kind, payment, now, db, "RENEWAL_CHARGE_FAILED");
+    payment.status = "FAILED";
+    return { status: "FAILED" };
+  }
+  if (orderPayments.length > 0 || !isStaleRenewalPayment(payment, now)) {
+    return { status: "PROCESSING" };
+  }
+
+  const providerOrder = await razorpay.orders.fetch(payment.razorpayOrderId);
+  if (providerOrder?.status !== "created") {
+    return { status: "PROCESSING" };
+  }
+  const reset = await db[paymentModel].updateMany({
+    where: {
+      id: payment.id,
+      status: { in: ["PROCESSING", "FAILED"] },
+      updatedAt: { lte: new Date(now.getTime() - RENEWAL_RECONCILIATION_GRACE_MS) }
+    },
+    data: { status: "CREATED" }
+  });
+  if (reset.count !== 1) return { status: "PROCESSING" };
+  const readyPayment = { ...payment, status: "CREATED" };
+  return executeRenewal(kind, readyPayment, razorpay, now, db);
 };
 
 export const runDueAutoRenewals = async (
@@ -437,6 +643,26 @@ export const runDueAutoRenewals = async (
   for (const subscription of organizationSubscriptions) {
     let payment;
     try {
+      if (subscription.lastRenewalStatus === "PROCESSING") {
+        payment = await db.billingPayment.findFirst({
+          where: {
+            renewalSourceSubscriptionId: subscription.id,
+            status: { in: ["CREATING", "CREATED", "PROCESSING", "FAILED"] }
+          },
+          orderBy: { createdAt: "desc" }
+        });
+        if (!payment || !isStaleRenewalPayment(payment, now)) continue;
+        const razorpay = createOrganizationGateway();
+        const result = await recoverStaleRenewal(
+          "organization",
+          payment,
+          razorpay,
+          now,
+          db
+        );
+        results.push({ type: "organization", subscriptionId: subscription.id, ...result });
+        continue;
+      }
       const claim = await claimOrganizationRenewal(subscription, now, db);
       if (!claim) continue;
       payment = claim.payment;
@@ -444,17 +670,40 @@ export const runDueAutoRenewals = async (
       const result = await executeRenewal("organization", payment, razorpay, now, db);
       results.push({ type: "organization", subscriptionId: subscription.id, ...result });
     } catch (error) {
-      if (payment?.status === "CREATING") {
-        await markRenewalFailed("organization", payment, now, db);
-      }
       console.error("Organization auto-renewal failed:", error.code || error.name);
-      results.push({ type: "organization", subscriptionId: subscription.id, status: "FAILED" });
+      results.push({
+        type: "organization",
+        subscriptionId: subscription.id,
+        status: ["CREATING", "CREATED", "PROCESSING"].includes(payment?.status)
+          ? "PROCESSING"
+          : "FAILED"
+      });
     }
   }
 
   for (const subscription of customerSubscriptions) {
     let payment;
     try {
+      if (subscription.lastRenewalStatus === "PROCESSING") {
+        payment = await db.customerSubscriptionPayment.findFirst({
+          where: {
+            renewalSourceSubscriptionId: subscription.id,
+            status: { in: ["CREATING", "CREATED", "PROCESSING", "FAILED"] }
+          },
+          orderBy: { createdAt: "desc" }
+        });
+        if (!payment || !isStaleRenewalPayment(payment, now)) continue;
+        const razorpay = createCustomerGateway();
+        const result = await recoverStaleRenewal(
+          "customer",
+          payment,
+          razorpay,
+          now,
+          db
+        );
+        results.push({ type: "customer", subscriptionId: subscription.id, ...result });
+        continue;
+      }
       const claim = await claimCustomerRenewal(subscription, now, db);
       if (!claim) continue;
       payment = claim.payment;
@@ -462,11 +711,14 @@ export const runDueAutoRenewals = async (
       const result = await executeRenewal("customer", payment, razorpay, now, db);
       results.push({ type: "customer", subscriptionId: subscription.id, ...result });
     } catch (error) {
-      if (payment?.status === "CREATING") {
-        await markRenewalFailed("customer", payment, now, db);
-      }
       console.error("Customer auto-renewal failed:", error.code || error.name);
-      results.push({ type: "customer", subscriptionId: subscription.id, status: "FAILED" });
+      results.push({
+        type: "customer",
+        subscriptionId: subscription.id,
+        status: ["CREATING", "CREATED", "PROCESSING"].includes(payment?.status)
+          ? "PROCESSING"
+          : "FAILED"
+      });
     }
   }
   return results;

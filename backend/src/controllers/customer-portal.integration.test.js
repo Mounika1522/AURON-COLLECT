@@ -21,6 +21,14 @@ const app = express();
 app.use(express.json());
 app.use("/api/customer-auth", customerAuthRoutes);
 app.use("/api/customer-portal", customerPortalRoutes);
+
+const authCookieFrom = (response, name) => {
+  const combinedCookies = response.headers.get("set-cookie") || "";
+  const cookies = response.headers.getSetCookie?.() ||
+    combinedCookies.split(/, (?=[^;,]+=)/);
+  return cookies.find((cookie) => cookie.startsWith(`${name}=`))
+    ?.split(";", 1)[0];
+};
 app.use("/api/customers", customerRoutes);
 app.use((req, res) => res.status(404).json({ success: false }));
 
@@ -81,12 +89,12 @@ test("customer portal registration, verification, isolation, password reset, and
       server = app.listen(0, "127.0.0.1", () => resolve(server));
     });
     const baseUrl = `http://127.0.0.1:${listener.address().port}`;
-    const post = (path, body, token) =>
+    const post = (path, body, authCookie) =>
       fetch(`${baseUrl}${path}`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          ...(token ? { Authorization: `Bearer ${token}` } : {})
+          ...(authCookie ? { Cookie: authCookie } : {})
         },
         body: JSON.stringify(body)
       });
@@ -317,7 +325,9 @@ test("customer portal registration, verification, isolation, password reset, and
       password: originalPassword
     });
     assert.equal(login.status, 200);
-    const { token, user } = await login.json();
+    const { user } = await login.json();
+    const token = authCookieFrom(login, "auron_customer_session");
+    assert.match(token || "", /^auron_customer_session=/);
     assert.equal(user.customerId, customer.id);
 
     customerPlans.push(
@@ -360,9 +370,9 @@ test("customer portal registration, verification, isolation, password reset, and
       })
     );
 
-    const get = (path, authToken = token) =>
+    const get = (path, authCookie = token) =>
       fetch(`${baseUrl}${path}`, {
-        headers: { Authorization: `Bearer ${authToken}` }
+        headers: { Cookie: authCookie }
       });
     const profile = await get("/api/customer-portal/profile");
     assert.equal(profile.status, 200);
@@ -420,7 +430,7 @@ test("customer portal registration, verification, isolation, password reset, and
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
+          Cookie: token
         },
         body: JSON.stringify({})
       }
@@ -435,7 +445,7 @@ test("customer portal registration, verification, isolation, password reset, and
         method: "PATCH",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`
+          Cookie: token
         },
         body: JSON.stringify({})
       }
@@ -446,7 +456,7 @@ test("customer portal registration, verification, isolation, password reset, and
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
+        Cookie: token
       },
       body: JSON.stringify({
         fullName: "Updated Portal Test",
@@ -475,7 +485,7 @@ test("customer portal registration, verification, isolation, password reset, and
       method: "PATCH",
       headers: {
         "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
+        Cookie: token
       },
       body: JSON.stringify({ timeZone: "not/a-time-zone" })
     });
@@ -542,9 +552,15 @@ test("customer portal registration, verification, isolation, password reset, and
     });
     assert.equal(newPasswordLogin.status, 200);
     const newSession = await newPasswordLogin.json();
-    const logout = await post("/api/customer-auth/logout", {}, newSession.token);
+    const newSessionCookie = authCookieFrom(
+      newPasswordLogin,
+      "auron_customer_session"
+    );
+    assert.match(newSessionCookie || "", /^auron_customer_session=/);
+    assert.equal(Object.hasOwn(newSession, "token"), false);
+    const logout = await post("/api/customer-auth/logout", {}, newSessionCookie);
     assert.equal(logout.status, 200);
-    const loggedOutProfile = await get("/api/customer-portal/profile", newSession.token);
+    const loggedOutProfile = await get("/api/customer-portal/profile", newSessionCookie);
     assert.equal(loggedOutProfile.status, 401);
   } finally {
     if (server) {

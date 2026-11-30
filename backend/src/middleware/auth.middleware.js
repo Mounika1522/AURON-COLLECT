@@ -1,19 +1,23 @@
 
 import jwt from "jsonwebtoken";
 import prisma from "../config/prisma.js";
+import {
+  getRequestCookie,
+  STAFF_AUTH_COOKIE
+} from "../services/auth-cookie.service.js";
 
 const authMiddleware = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
+    const token = getRequestCookie(req, STAFF_AUTH_COOKIE) ||
+      (authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : null);
 
-    if (!authHeader || !authHeader.startsWith("Bearer ")) {
+    if (!token) {
       return res.status(401).json({
         success: false,
         message: "Access denied. Token required."
       });
     }
-
-    const token = authHeader.split(" ")[1];
 
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
 

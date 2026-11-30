@@ -88,7 +88,6 @@ const displayPrice = (value, currency) => {
 };
 
 export default function OrganizationCustomerPlanManager({
-  token,
   role,
   active,
   bgCard,
@@ -105,17 +104,13 @@ export default function OrganizationCustomerPlanManager({
   const [notice, setNotice] = useState("");
   const isOwner = role === "OWNER";
 
-  const request = useCallback((endpoint, options = {}) =>
-    apiRequest(endpoint, {
-      ...options,
-      headers: {
-        ...options.headers,
-        Authorization: `Bearer ${token}`
-      }
-    }), [token]);
+  const request = useCallback(
+    (endpoint, options = {}) => apiRequest(endpoint, options),
+    []
+  );
 
   const loadPlans = useCallback(async () => {
-    if (!active || !token) return;
+    if (!active) return;
     setLoading(true);
     setError("");
     try {
@@ -131,10 +126,10 @@ export default function OrganizationCustomerPlanManager({
     } finally {
       setLoading(false);
     }
-  }, [active, request, token]);
+  }, [active, request]);
 
   useEffect(() => {
-    if (!active || !token) return undefined;
+    if (!active) return undefined;
     let mounted = true;
     request("/api/customer-subscription-plans")
       .then((response) => {
@@ -156,7 +151,7 @@ export default function OrganizationCustomerPlanManager({
     return () => {
       mounted = false;
     };
-  }, [active, request, token]);
+  }, [active, request]);
 
   const toggleEligibility = (draft, setDraft, customerType) => {
     const selected = draft.eligibleCustomerTypes.includes(customerType);

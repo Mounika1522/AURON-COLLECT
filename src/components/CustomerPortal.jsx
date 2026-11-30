@@ -58,9 +58,7 @@ const loadRazorpayCheckout = () => {
 };
 
 export default function CustomerPortal({
-  token,
   user,
-  onTokenChange,
   onSessionExpired,
   onLogout,
   onOrganizationContactSales,
@@ -112,15 +110,8 @@ export default function CustomerPortal({
   const [confirmPassword, setConfirmPassword] = useState("");
 
   const request = useCallback(
-    (endpoint, options = {}) =>
-      apiRequest(endpoint, {
-        ...options,
-        headers: {
-          ...options.headers,
-          Authorization: `Bearer ${token}`
-        }
-      }),
-    [token]
+    (endpoint, options = {}) => apiRequest(endpoint, options),
+    []
   );
 
   const fetchPortalData = useCallback(async () => {
@@ -228,8 +219,7 @@ export default function CustomerPortal({
     setError("");
     try {
       const blob = await apiDownload(
-        `/api/customer-portal/invoices/${encodeURIComponent(invoice.id)}/pdf`,
-        token
+        `/api/customer-portal/invoices/${encodeURIComponent(invoice.id)}/pdf`
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -265,7 +255,7 @@ export default function CustomerPortal({
     setBusy(true);
     setError("");
     try {
-      const blob = await apiDownload(path, token);
+      const blob = await apiDownload(path);
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
@@ -287,8 +277,7 @@ export default function CustomerPortal({
     setError("");
     try {
       const blob = await apiDownload(
-        `/api/customer-portal/organization-subscription/payments/${encodeURIComponent(payment.id)}/receipt.pdf`,
-        token
+        `/api/customer-portal/organization-subscription/payments/${encodeURIComponent(payment.id)}/receipt.pdf`
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -313,8 +302,7 @@ export default function CustomerPortal({
     setError("");
     try {
       const blob = await apiDownload(
-        `/api/customer-portal/receipts/${encodeURIComponent(receipt.id)}/pdf`,
-        token
+        `/api/customer-portal/receipts/${encodeURIComponent(receipt.id)}/pdf`
       );
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
@@ -330,7 +318,7 @@ export default function CustomerPortal({
     } finally {
       setBusy(false);
     }
-  }, [onSessionExpired, token]);
+  }, [onSessionExpired]);
 
   const requestedReceiptId = new URLSearchParams(window.location.search).get("receiptId");
   const requestedReceiptUnavailable = Boolean(
@@ -666,7 +654,7 @@ export default function CustomerPortal({
     setBusy(true);
     setError("");
     try {
-      const response = await request("/api/customer-portal/profile/password", {
+      await request("/api/customer-portal/profile/password", {
         method: "PATCH",
         body: JSON.stringify({
           currentPassword,
@@ -674,7 +662,6 @@ export default function CustomerPortal({
           confirmPassword
         })
       });
-      onTokenChange(response.token);
       setCurrentPassword("");
       setNewPassword("");
       setConfirmPassword("");
@@ -698,8 +685,17 @@ export default function CustomerPortal({
         body: JSON.stringify({})
       });
     } catch (requestError) {
-      if (requestError.status !== 401) {
+      try {
+        await apiRequest("/api/auth/logout", {
+          method: "POST",
+          body: JSON.stringify({})
+        });
+      } catch (clearError) {
+        console.error("Customer session cookie cleanup failed:", clearError);
         logoutMessage = "The local session was cleared, but server-side sign-out could not be confirmed.";
+      }
+      if (requestError.status !== 401) {
+        console.error("Customer sign-out request failed:", requestError);
       }
     }
     onLogout(logoutMessage);
@@ -1726,7 +1722,6 @@ export default function CustomerPortal({
         </p>
       </main>
       <CustomerAuronAssistant
-        token={token}
         darkMode={darkMode}
         onSessionExpired={onSessionExpired}
       />

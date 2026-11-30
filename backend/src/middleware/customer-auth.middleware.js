@@ -1,17 +1,22 @@
 import jwt from "jsonwebtoken";
 import prisma from "../config/prisma.js";
+import {
+  CUSTOMER_AUTH_COOKIE,
+  getRequestCookie
+} from "../services/auth-cookie.service.js";
 
 const customerAuthMiddleware = async (req, res, next) => {
   try {
     const authHeader = req.headers.authorization;
-    if (!authHeader?.startsWith("Bearer ")) {
+    const token = getRequestCookie(req, CUSTOMER_AUTH_COOKIE) ||
+      (authHeader?.startsWith("Bearer ") ? authHeader.slice("Bearer ".length) : null);
+    if (!token) {
       return res.status(401).json({
         success: false,
         message: "Customer access token required."
       });
     }
 
-    const token = authHeader.slice("Bearer ".length);
     const decoded = jwt.verify(token, process.env.JWT_SECRET);
     if (
       decoded.tokenType !== "CUSTOMER_PORTAL" ||

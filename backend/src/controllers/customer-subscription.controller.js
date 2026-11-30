@@ -21,7 +21,6 @@ import { buildTokenizedCheckoutOptions } from "../services/subscription-auto-ren
 import {
   atAsiaKolkataRenewalTime
 } from "../services/subscription-auto-renewal.service.js";
-import { markRenewalFailed } from "../services/subscription-auto-renewal.scheduler.js";
 import { settleDueCustomerSubscriptions } from "../services/customer-subscription.scheduler.js";
 import {
   finalizeCustomerSubscriptionReceipt,
@@ -908,15 +907,26 @@ export const handleCustomerSubscriptionWebhook = async (req, res) => {
     }
 
     if (payload.event === "payment.failed") {
+      const isRenewal = Boolean(payment.renewalSourceSubscriptionId);
+      const updates = isRenewal
+        ? [
+            prisma.customerSubscriptionPayment.updateMany({
+              where: { id: payment.id, status: { in: ["CREATING", "CREATED"] } },
+              data: { status: "PROCESSING", errorCode: null }
+            })
+          ]
+        : [
+            prisma.customerSubscriptionPayment.updateMany({
+              where: { id: payment.id, status: { not: "PAID" } },
+              data: { status: "FAILED", errorCode: "PAYMENT_FAILED" }
+            }),
+            prisma.customerSubscription.updateMany({
+              where: { id: payment.subscriptionId, status: "PENDING" },
+              data: { status: "PAYMENT_FAILED" }
+            })
+          ];
       await prisma.$transaction([
-        prisma.customerSubscriptionPayment.updateMany({
-          where: { id: payment.id, status: { not: "PAID" } },
-          data: { status: "FAILED", errorCode: "PAYMENT_FAILED" }
-        }),
-        prisma.customerSubscription.updateMany({
-          where: { id: payment.subscriptionId, status: "PENDING" },
-          data: { status: "PAYMENT_FAILED" }
-        }),
+        ...updates,
         prisma.customerSubscriptionWebhookEvent.update({
           where: { id: event.id },
           data: {
@@ -928,9 +938,6 @@ export const handleCustomerSubscriptionWebhook = async (req, res) => {
           }
         })
       ]);
-      if (payment.renewalSourceSubscriptionId) {
-        await markRenewalFailed("customer", payment, new Date(), prisma);
-      }
       return res.status(200).json({ success: true });
     }
 

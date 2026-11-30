@@ -14,6 +14,11 @@ import {
   matchesCustomerEmailOtp
 } from "../services/customer-email-otp.js";
 import { isEmailPurposeEnabled } from "../config/runtime-safety.js";
+import {
+  clearStaffAuthCookie,
+  clearCustomerAuthCookie,
+  setCustomerAuthCookie
+} from "../services/auth-cookie.service.js";
 
 const PASSWORD_RESET_TOKEN_TTL_MS = 30 * 60 * 1000;
 const RESEND_WINDOW_MS = 15 * 60 * 1000;
@@ -249,9 +254,10 @@ export const loginCustomer = async (req, res) => {
       });
     }
 
+    clearStaffAuthCookie(res);
+    setCustomerAuthCookie(res, issueCustomerToken(account));
     return res.status(200).json({
       success: true,
-      token: issueCustomerToken(account),
       user: {
         accountId: account.id,
         customerId: account.customerId,
@@ -539,12 +545,14 @@ export const logoutCustomer = async (req, res) => {
       where: { id: req.customer.accountId },
       data: { sessionVersion: { increment: 1 } }
     });
+    clearCustomerAuthCookie(res);
     return res.status(200).json({
       success: true,
       message: "You have been signed out."
     });
   } catch (error) {
     console.error("Customer logout failed:", error.code || error.name);
+    clearCustomerAuthCookie(res);
     return res.status(500).json({
       success: false,
       message: "Unable to sign out securely."
