@@ -51,6 +51,7 @@ model User {
   organisationId         String
   createdAt              DateTime                 @default(now())
   sessionVersion         Int                      @default(0)
+  isActive               Boolean                  @default(true)
   adminNotificationReads AdminNotificationRead[]
   organisation           Organisation             @relation(fields: [organisationId], references: [id])
   passwordResetToken     StaffPasswordResetToken?

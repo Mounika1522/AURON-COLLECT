@@ -135,17 +135,19 @@ export const register = async (req, res) => {
 
 export const login = async (req, res) => {
   try {
-    const { email, password } = req.body;
+    const { email, password } = req.body || {};
 
-    if (
-      typeof email !== "string" ||
-      typeof password !== "string" ||
-      !email.trim() ||
-      !password
-    ) {
+    if (typeof email !== "string" || !email.trim()) {
       return res.status(400).json({
         success: false,
-        message: "Email and password are required"
+        message: "Please enter your email."
+      });
+    }
+
+    if (typeof password !== "string" || !password) {
+      return res.status(400).json({
+        success: false,
+        message: "Please enter your password."
       });
     }
 
@@ -157,10 +159,10 @@ export const login = async (req, res) => {
       }
     });
 
-    if (!user || !user.password) {
+    if (!user || user.isActive === false || !user.password) {
       return res.status(401).json({
         success: false,
-        message: "Invalid email or password"
+        message: "Invalid email or password."
       });
     }
 
@@ -172,7 +174,7 @@ export const login = async (req, res) => {
     if (!passwordMatch) {
       return res.status(401).json({
         success: false,
-        message: "Invalid email or password"
+        message: "Invalid email or password."
       });
     }
 

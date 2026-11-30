@@ -102,6 +102,9 @@ test("staff login validates passwords, JWT claims, roles, and profile isolation"
       body: JSON.stringify({ email: roleUsers[0].email, password: "wrong-password" }),
     });
     assert.equal(invalidPasswordResponse.status, 401);
+    const invalidPasswordData = await invalidPasswordResponse.json();
+    assert.equal(invalidPasswordData.message, "Invalid email or password.");
+    assert.equal(invalidPasswordResponse.headers.get("set-cookie"), null);
 
     const nonexistentResponse = await fetch(`${baseUrl}/api/auth/login`, {
       method: "POST",
@@ -109,6 +112,9 @@ test("staff login validates passwords, JWT claims, roles, and profile isolation"
       body: JSON.stringify({ email: `missing-${suffix}@example.invalid`, password }),
     });
     assert.equal(nonexistentResponse.status, 401);
+    const nonexistentData = await nonexistentResponse.json();
+    assert.equal(nonexistentData.message, invalidPasswordData.message);
+    assert.equal(nonexistentResponse.headers.get("set-cookie"), null);
 
     for (let attempt = 0; attempt < 4; attempt += 1) {
       const repeatedInvalidLogin = await fetch(`${baseUrl}/api/auth/login`, {

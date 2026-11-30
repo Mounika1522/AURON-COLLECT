@@ -1,6 +1,7 @@
 import ThemeToggle from './components/ThemeToggle';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { apiRequest } from './services/api';
+import { getStaffLoginErrorMessage, validateStaffLogin } from './services/staff-login';
 import { getThemeClasses } from './theme';
 import { resolveDashboardDateRange } from './services/dashboard-date-range';
 import {
@@ -518,6 +519,7 @@ export default function App() {
     removeStaffPasswordResetFragment();
   }, []);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
+  const [staffLoginErrors, setStaffLoginErrors] = useState({});
 const [staffSessionActive, setStaffSessionActive] = useState(false);
   const [customerSessionActive, setCustomerSessionActive] = useState(false);
   const [customerUser, setCustomerUser] = useState(null);
@@ -561,6 +563,10 @@ const [staffSessionActive, setStaffSessionActive] = useState(false);
 
   if (isLoggingIn) return;
 
+  const validationErrors = validateStaffLogin(staffEmail, staffPassword);
+  setStaffLoginErrors(validationErrors);
+  if (Object.keys(validationErrors).length > 0) return;
+
   setIsLoggingIn(true);
 
   try {
@@ -584,7 +590,7 @@ const [staffSessionActive, setStaffSessionActive] = useState(false);
 
     showToast(`Welcome, ${response.user.name}!`);
   } catch (error) {
-    showToast(error.message || 'Login failed. Please try again.');
+    setStaffLoginErrors({ form: getStaffLoginErrorMessage(error) });
   } finally {
     setIsLoggingIn(false);
   }
@@ -3320,22 +3326,39 @@ const handleApprovePlan = async (plan, approval) => {
           {authTab === 'staff' && (
             <form
               onSubmit={handleStaffLogin}
+              noValidate
               className="space-y-4"
             >
               <div>
-                <label className="block text-xs font-semibold mb-1.5">Work Email</label>
+                <label htmlFor="staff-login-email" className="block text-xs font-semibold mb-1.5">Work Email</label>
                 <input
+                  id="staff-login-email"
                   type="email"
                   required
                   value={staffEmail}
-                  onChange={(e) => setStaffEmail(e.target.value)}
+                  autoComplete="username"
+                  aria-invalid={Boolean(staffLoginErrors.email)}
+                  aria-describedby={staffLoginErrors.email ? 'staff-login-email-error' : undefined}
+                  onChange={(e) => {
+                    setStaffEmail(e.target.value);
+                    setStaffLoginErrors((previous) => ({
+                      ...previous,
+                      email: '',
+                      form: '',
+                    }));
+                  }}
                   className={`w-full p-2.5 rounded-xl border text-xs focus:outline-none focus:border-[#E50914] ${bgSurface}`}
                 />
+                {staffLoginErrors.email && (
+                  <p id="staff-login-email-error" className="mt-1 text-xs text-red-600" role="alert">
+                    {staffLoginErrors.email}
+                  </p>
+                )}
               </div>
 
               <div>
                 <div className="flex justify-between items-center mb-1.5">
-                  <label className="text-xs font-semibold">Password</label>
+                  <label htmlFor="staff-login-password" className="text-xs font-semibold">Password</label>
                   <button
                     type="button"
                     onClick={() => setShowForgotModal(true)}
@@ -3346,10 +3369,21 @@ const handleApprovePlan = async (plan, approval) => {
                 </div>
                 <div className="relative">
                   <input
+                    id="staff-login-password"
                     type={showPassword ? 'text' : 'password'}
                     required
                     value={staffPassword}
-                    onChange={(e) => setStaffPassword(e.target.value)}
+                    autoComplete="current-password"
+                    aria-invalid={Boolean(staffLoginErrors.password)}
+                    aria-describedby={staffLoginErrors.password ? 'staff-login-password-error' : undefined}
+                    onChange={(e) => {
+                      setStaffPassword(e.target.value);
+                      setStaffLoginErrors((previous) => ({
+                        ...previous,
+                        password: '',
+                        form: '',
+                      }));
+                    }}
                     className={`w-full p-2.5 rounded-xl border text-xs focus:outline-none focus:border-[#E50914] ${bgSurface}`}
                   />
                   <button
@@ -3360,14 +3394,25 @@ const handleApprovePlan = async (plan, approval) => {
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
                 </div>
+                {staffLoginErrors.password && (
+                  <p id="staff-login-password-error" className="mt-1 text-xs text-red-600" role="alert">
+                    {staffLoginErrors.password}
+                  </p>
+                )}
               </div>
 <button
   type="submit"
   disabled={isLoggingIn}
+  aria-busy={isLoggingIn}
   className="w-full py-3 rounded-xl bg-[#E50914] hover:bg-[#B00020] text-white font-bold text-xs transition shadow-lg shadow-[#E50914]/25 disabled:opacity-60"
 >
   {isLoggingIn ? 'Signing In...' : 'Access Admin Workspace'}
 </button>
+              {staffLoginErrors.form && (
+                <p className="text-xs text-red-600" role="alert" aria-live="polite">
+                  {staffLoginErrors.form}
+                </p>
+              )}
             </form>
           )}
 
