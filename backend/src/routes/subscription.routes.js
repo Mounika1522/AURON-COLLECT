@@ -12,6 +12,7 @@ import {
 import {
   createSubscriptionOrder,
   disableOrganizationAutoRenew,
+  downloadBillingReceipt,
   downloadBillingInvoice,
   enableOrganizationAutoRenew,
   getBillingHistory,
@@ -36,5 +37,6 @@ router.post("/:id/enable-auto-renew", enableOrganizationAutoRenew);
 router.post("/:id/disable-auto-renew", disableOrganizationAutoRenew);
 router.get("/billing/history", getBillingHistory);
 router.get("/billing/invoices/:id/pdf", downloadBillingInvoice);
+router.get("/billing/invoices/:id/receipt.pdf", downloadBillingReceipt);
 
 export default router;

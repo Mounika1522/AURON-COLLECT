@@ -1,6 +1,7 @@
 import ThemeToggle from './components/ThemeToggle';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { apiRequest } from './services/api';
+import { billingHistoryDocumentDownload } from './services/subscription-billing-documents';
 import { getStaffLoginErrorMessage, validateStaffLogin } from './services/staff-login';
 import { getThemeClasses } from './theme';
 import { resolveDashboardDateRange } from './services/dashboard-date-range';
@@ -2367,7 +2368,12 @@ const handleTriggerReminders = async () => {
   );
 };
 
-const downloadProtectedFile = async (endpoint, fallbackName, print = false) => {
+const downloadProtectedFile = async (
+  endpoint,
+  fallbackName,
+  print = false,
+  expectedContentType = null
+) => {
   const printWindow = print ? window.open('', '_blank') : null;
   if (print && !printWindow) throw new Error('Allow pop-ups to print the PDF.');
 
@@ -2385,6 +2391,16 @@ const downloadProtectedFile = async (endpoint, fallbackName, print = false) => {
         // Keep the explicit download failure when the response is not JSON.
       }
       throw new Error(message);
+    }
+
+    if (expectedContentType) {
+      const contentType = response.headers.get('content-type')
+        ?.split(';', 1)[0]
+        .trim()
+        .toLowerCase();
+      if (contentType !== expectedContentType) {
+        throw new Error('The server did not return a PDF document.');
+      }
     }
 
     const blob = await response.blob();
@@ -2412,6 +2428,16 @@ const downloadProtectedFile = async (endpoint, fallbackName, print = false) => {
   } catch (error) {
     printWindow?.close();
     throw error;
+  }
+};
+
+const handleBillingHistoryDocumentDownload = async (invoice, documentType) => {
+  const documentLabel = documentType === 'receipt' ? 'subscription receipt' : 'subscription invoice';
+  try {
+    const download = billingHistoryDocumentDownload(invoice, documentType);
+    await downloadProtectedFile(download.endpoint, download.filename, false, 'application/pdf');
+  } catch (error) {
+    showToast(error?.message || `Unable to download the ${documentLabel}.`);
   }
 };
 
@@ -5757,12 +5783,30 @@ secondaryColor={orgSettings.secondaryColor}
                             <td className="p-2">{new Date(invoice.periodStart).toLocaleDateString()} – {new Date(invoice.periodEnd).toLocaleDateString()}</td>
                             <td className="p-2">{invoice.currency} {Number(invoice.amount).toFixed(2)}</td>
                             <td className="p-2">
-                              <button
-                                onClick={() => downloadProtectedFile(`/api/subscriptions/billing/invoices/${encodeURIComponent(invoice.id)}/pdf`, `${invoice.invoiceNumber}.pdf`)}
-                                className="font-bold text-[#E50914]"
-                              >
-                                Download PDF
-                              </button>
+                              <div className="flex flex-wrap gap-3">
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    void handleBillingHistoryDocumentDownload(invoice, 'receipt');
+                                  }}
+                                  className="font-bold text-[#E50914]"
+                                >
+                                  Receipt PDF
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={(event) => {
+                                    event.preventDefault();
+                                    event.stopPropagation();
+                                    void handleBillingHistoryDocumentDownload(invoice, 'invoice');
+                                  }}
+                                  className="font-bold text-[#14213d]"
+                                >
+                                  Invoice PDF
+                                </button>
+                              </div>
                             </td>
                           </tr>
                         ))}

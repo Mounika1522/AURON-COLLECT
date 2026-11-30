@@ -14,6 +14,7 @@ import {
 } from "../services/subscription-billing.service.js";
 import { buildTokenizedCheckoutOptions } from "../services/subscription-auto-renewal.service.js";
 import {
+  getOrganizationSubscriptionReceiptPdf,
   sendOrganizationSubscriptionReceiptEmail
 } from "../services/organization-subscription-receipt.service.js";
 import { atAsiaKolkataRenewalTime } from "../services/subscription-auto-renewal.service.js";
@@ -423,6 +424,61 @@ export const downloadBillingInvoice = async (req, res) => {
     });
   }
 };
+
+export const createDownloadBillingReceiptHandler = ({
+  db = prisma,
+  getReceiptPdf = getOrganizationSubscriptionReceiptPdf
+} = {}) => async (req, res) => {
+  if (!isOrganisationAdmin(req, res)) return;
+  try {
+    const invoice = await db.billingInvoice.findFirst({
+      where: {
+        id: req.params.id,
+        organisationId: req.user.organisationId
+      },
+      select: { paymentId: true }
+    });
+    if (!invoice) {
+      return res.status(404).json({
+        success: false,
+        message: "Billing invoice not found"
+      });
+    }
+
+    const receipt = await getReceiptPdf(
+      invoice.paymentId,
+      req.user.organisationId,
+      {
+        db,
+        verificationOrigin:
+          process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`
+      }
+    );
+    if (!receipt) {
+      return res.status(404).json({
+        success: false,
+        message: "Subscription receipt not found"
+      });
+    }
+
+    const safeReference = receipt.invoiceNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
+    res.setHeader("Content-Type", "application/pdf");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="AURON-COLLECT-Subscription-Receipt-${safeReference}${receipt.reissued ? "-BRANDED-REISSUED-COPY" : ""}.pdf"`
+    );
+    res.setHeader("Cache-Control", "private, no-store");
+    return res.status(200).send(receipt.pdfBytes);
+  } catch (error) {
+    console.error("Billing subscription receipt PDF failed:", error.code || error.name);
+    return res.status(500).json({
+      success: false,
+      message: "Unable to download the subscription receipt"
+    });
+  }
+};
+
+export const downloadBillingReceipt = createDownloadBillingReceiptHandler();
 
 export const createRazorpayWebhookHandler = ({
   db = prisma,
