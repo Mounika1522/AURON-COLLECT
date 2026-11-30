@@ -505,15 +505,16 @@ model BillingInvoice {
 }
 
 model BillingPaymentReceipt {
-  id             String         @id @default(uuid())
-  organisationId String
-  paymentId      String         @unique
-  receiptNumber  String
-  pdfBytes       Bytes
-  pdfSha256      String
-  createdAt      DateTime       @default(now())
-  organisation   Organisation   @relation(fields: [organisationId], references: [id])
-  payment        BillingPayment @relation(fields: [paymentId], references: [id])
+  id                    String         @id @default(uuid())
+  organisationId        String
+  paymentId             String         @unique
+  receiptNumber         String
+  pdfBytes              Bytes
+  pdfSha256             String
+  verificationTokenHash String? @unique
+  createdAt             DateTime       @default(now())
+  organisation          Organisation   @relation(fields: [organisationId], references: [id])
+  payment               BillingPayment @relation(fields: [paymentId], references: [id])
 
   @@unique([organisationId, receiptNumber])
   @@index([organisationId, createdAt])

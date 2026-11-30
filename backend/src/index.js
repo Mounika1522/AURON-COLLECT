@@ -92,6 +92,7 @@ app.use(
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
     credentials: true,
+    exposedHeaders: ["Content-Disposition"],
     allowedHeaders: [
       "Content-Type",
       "Authorization",

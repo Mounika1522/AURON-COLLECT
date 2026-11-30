@@ -109,10 +109,22 @@ Customers and organisation admins download PDFs through authenticated,
 tenant-scoped endpoints. The QR code verifies receipt number, amount, and paid
 status without exposing customer details.
 
-These receipts cover subscription payments only. Loan account numbers, loan
-principal, and loan outstanding balances are marked not applicable because this
-project has no loan-account ledger. The next subscription renewal date is shown
-instead of a loan due date.
+Organization and customer subscription receipts use the same branded A4 PDF
+layout and the official `public/auron-logo.png` asset. Newly generated PDFs
+include a renderer-version marker and use the shared receipt verification
+endpoint.
+
+Previously issued receipt PDFs and payment records are immutable. When a
+download finds a valid stored PDF without the current renderer marker, it
+generates a clearly labelled `BRANDED REISSUED COPY` from the existing receipt
+and paid payment records. The reissue is not saved over the original, does not
+send email, and does not trigger a payment. Its verification QR uses a signed
+receipt token bound to the immutable source PDF checksum and the same public
+verification endpoint; existing customer and organization token hashes
+continue to verify the original copies. Downloads name
+reissues with `BRANDED-REISSUED-COPY` so they are distinguishable from original
+PDFs. The PDF includes only billing and payment details present in the verified
+records or configured company environment.
 
 Receipt email attempts are recorded and deduplicated. In production, customer
 transactional email delivery and the reminder scheduler start automatically

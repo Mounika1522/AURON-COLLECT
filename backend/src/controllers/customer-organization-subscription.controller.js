@@ -383,7 +383,11 @@ export const downloadCustomerOrganizationSubscriptionReceipt = async (req, res) 
   try {
     const receipt = await getOrganizationSubscriptionReceiptPdf(
       req.params.paymentId,
-      req.customer.organisationId
+      req.customer.organisationId,
+      {
+        verificationOrigin:
+          process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`
+      }
     );
     if (!receipt) {
       return res.status(404).json({
@@ -395,7 +399,7 @@ export const downloadCustomerOrganizationSubscriptionReceipt = async (req, res) 
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="AURON-COLLECT-Subscription-Receipt-${safeReference}.pdf"`
+      `attachment; filename="AURON-COLLECT-Subscription-Receipt-${safeReference}${receipt.reissued ? "-BRANDED-REISSUED-COPY" : ""}.pdf"`
     );
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(receipt.pdfBytes);

@@ -26,6 +26,9 @@ const formatCurrency = (value, currency = "INR") => {
   }
 };
 
+const filenameFromDisposition = (headers) =>
+  headers?.get("content-disposition")?.match(/filename="([^"]+)"/i)?.[1];
+
 const formatDate = (value) => {
   if (!value) return "—";
   const date = new Date(value);
@@ -255,11 +258,15 @@ export default function CustomerPortal({
     setBusy(true);
     setError("");
     try {
-      const blob = await apiDownload(path);
+      const download = await apiDownload(path, {
+        includeResponse: type === "receipt"
+      });
+      const blob = type === "receipt" ? download.blob : download;
       const url = URL.createObjectURL(blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `${String(name || type).replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
+      link.download = filenameFromDisposition(download.headers) ||
+        `${String(name || type).replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();
@@ -276,15 +283,17 @@ export default function CustomerPortal({
     setBusy(true);
     setError("");
     try {
-      const blob = await apiDownload(
-        `/api/customer-portal/organization-subscription/payments/${encodeURIComponent(payment.id)}/receipt.pdf`
+      const download = await apiDownload(
+        `/api/customer-portal/organization-subscription/payments/${encodeURIComponent(payment.id)}/receipt.pdf`,
+        { includeResponse: true }
       );
-      const url = URL.createObjectURL(blob);
+      const url = URL.createObjectURL(download.blob);
       const link = document.createElement("a");
       link.href = url;
-      link.download = `AURON-COLLECT-Subscription-Receipt-${String(
-        payment.invoice?.invoiceNumber || payment.id
-      ).replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
+      link.download = filenameFromDisposition(download.headers) ||
+        `AURON-COLLECT-Subscription-Receipt-${String(
+          payment.invoice?.invoiceNumber || payment.id
+        ).replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
       document.body.appendChild(link);
       link.click();
       link.remove();

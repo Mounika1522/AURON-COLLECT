@@ -24,6 +24,7 @@ import {
 import { settleDueCustomerSubscriptions } from "../services/customer-subscription.scheduler.js";
 import {
   finalizeCustomerSubscriptionReceipt,
+  getCustomerSubscriptionReceiptDownload,
   isStoredReceiptPdfValid,
   sendCustomerSubscriptionReceiptEmail
 } from "../services/customer-subscription-receipt.service.js";
@@ -1242,33 +1243,29 @@ export const getCustomerSubscriptionReceiptPdf = async (req, res) => {
       },
       select: {
         id: true,
-        paymentId: true,
         receiptNumber: true,
-        pdfBytes: true,
-        pdfSha256: true,
-        verificationTokenHash: true,
         payment: { select: { status: true } }
       }
     });
     if (!receipt) {
       return res.status(404).json({ success: false, message: "Receipt not found." });
     }
-    const finalized = isStoredReceiptPdfValid(receipt)
-      ? receipt
-      : await finalizeCustomerSubscriptionReceipt(
-          receipt.paymentId,
-          process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`
-        );
-    if (
-      !isStoredReceiptPdfValid(finalized) ||
-      finalized.payment.status !== "PAID"
-    ) {
+    const download = await getCustomerSubscriptionReceiptDownload(
+      receipt.id,
+      process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`
+    );
+    if (!download) {
       return res.status(404).json({ success: false, message: "Verified receipt PDF is not available." });
     }
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${receipt.receiptNumber}.pdf"`);
+    const copySuffix = download.reissued ? "-BRANDED-REISSUED-COPY" : "";
+    const safeReference = receipt.receiptNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${safeReference}${copySuffix}.pdf"`
+    );
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).send(Buffer.from(finalized.pdfBytes));
+    return res.status(200).send(Buffer.from(download.pdfBytes));
   } catch (error) {
     console.error("Customer subscription receipt download failed:", error.code || error.name);
     return res.status(500).json({

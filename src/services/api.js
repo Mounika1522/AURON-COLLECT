@@ -25,7 +25,7 @@ export async function apiRequest(endpoint, options = {}) {
   return data;
 }
 
-export async function apiDownload(endpoint) {
+export async function apiDownload(endpoint, { includeResponse = false } = {}) {
   const response = await fetch(`${API_BASE_URL}${endpoint}`, {
     credentials: "include",
   });
@@ -37,5 +37,6 @@ export async function apiDownload(endpoint) {
     throw error;
   }
 
-  return response.blob();
+  const blob = await response.blob();
+  return includeResponse ? { blob, headers: response.headers } : blob;
 }

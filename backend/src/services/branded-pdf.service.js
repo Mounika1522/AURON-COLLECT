@@ -4,7 +4,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import prisma from "../config/prisma.js";
 
-const logoPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../public/auron-collect-logo.png");
+const logoPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../public/auron-logo.png");
 const PAGE_PADDING = 48;
 const FOOTER_HEIGHT = 48;
 const RED = "#e50914";
@@ -24,6 +24,7 @@ const displayValue = (value) => {
 };
 
 export const loadBrandedPdfLogo = () => readFile(logoPath);
+export const getBrandedPdfLogoPath = () => logoPath;
 
 export const drawBrandedPdfPageHeader = (
   document,

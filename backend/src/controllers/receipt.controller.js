@@ -15,10 +15,12 @@ import {
   renderBrandedPdf
 } from "../services/branded-pdf.service.js";
 import {
-  finalizeCustomerSubscriptionReceipt,
   findVerifiedSubscriptionReceipt,
-  isStoredReceiptPdfValid
+  getCustomerSubscriptionReceiptDownload
 } from "../services/customer-subscription-receipt.service.js";
+import {
+  findVerifiedOrganizationSubscriptionReceipt
+} from "../services/organization-subscription-receipt.service.js";
 
 // ==========================================
 // COMMON VALIDATION
@@ -427,9 +429,6 @@ export const downloadCustomerSubscriptionReceiptPdf = async (req, res) => {
         id: true,
         paymentId: true,
         receiptNumber: true,
-        pdfBytes: true,
-        pdfSha256: true,
-        verificationTokenHash: true,
         payment: { select: { status: true } }
       }
     });
@@ -440,25 +439,25 @@ export const downloadCustomerSubscriptionReceiptPdf = async (req, res) => {
       });
     }
 
-    const finalized = isStoredReceiptPdfValid(receipt)
-      ? receipt
-      : await finalizeCustomerSubscriptionReceipt(
-          receipt.paymentId,
-          process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`
-        );
-    if (
-      !isStoredReceiptPdfValid(finalized) ||
-      finalized.payment.status !== "PAID"
-    ) {
+    const download = await getCustomerSubscriptionReceiptDownload(
+      receipt.id,
+      process.env.PUBLIC_API_URL || `${req.protocol}://${req.get("host")}`
+    );
+    if (!download) {
       return res.status(404).json({
         success: false,
         message: "Verified receipt PDF is not available."
       });
     }
     res.setHeader("Content-Type", "application/pdf");
-    res.setHeader("Content-Disposition", `attachment; filename="${receipt.receiptNumber}.pdf"`);
+    const copySuffix = download.reissued ? "-BRANDED-REISSUED-COPY" : "";
+    const safeReference = receipt.receiptNumber.replace(/[^a-zA-Z0-9._-]/g, "_");
+    res.setHeader(
+      "Content-Disposition",
+      `attachment; filename="${safeReference}${copySuffix}.pdf"`
+    );
     res.setHeader("Cache-Control", "private, no-store");
-    return res.status(200).send(Buffer.from(finalized.pdfBytes));
+    return res.status(200).send(Buffer.from(download.pdfBytes));
   } catch (error) {
     console.error("Verified subscription receipt PDF failed:", error.code || error.name);
     return res.status(500).json({
@@ -471,7 +470,9 @@ export const downloadCustomerSubscriptionReceiptPdf = async (req, res) => {
 export const verifyCustomerSubscriptionReceipt = async (req, res) => {
   try {
     res.setHeader("Cache-Control", "no-store");
-    const receipt = await findVerifiedSubscriptionReceipt(req.params.token);
+    const receipt =
+      await findVerifiedSubscriptionReceipt(req.params.token) ||
+      await findVerifiedOrganizationSubscriptionReceipt(req.params.token);
     if (!receipt) {
       return res.status(404).json({
         success: false,

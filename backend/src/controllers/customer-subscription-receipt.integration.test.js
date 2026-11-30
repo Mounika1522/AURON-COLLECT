@@ -321,6 +321,7 @@ test("test-only verified event completes the receipt pipeline without external p
         organisationId: organisation.id,
         code: `receipt-test-${suffix}`,
         name: "Receipt Test Plan",
+        description: "Test-only monthly invoice collection plan.",
         monthlyPrice: "12.50",
         currency: "INR",
         pricingStatus: "APPROVED",
@@ -472,25 +473,30 @@ test("test-only verified event completes the receipt pipeline without external p
     assert.match(finalizedReceipt.verificationTokenHash, /^[a-f0-9]{64}$/);
     const receiptPdfText = extractPdfText(Buffer.from(finalizedReceipt.pdfBytes));
     for (const brandText of [
-      "ALPHA AURON PRIVATE LIMITED",
+      "Alpha Auron Private Limited",
       "AURON COLLECT",
-      "OFFICIAL PAYMENT RECEIPT",
+      "Track Every Invoice. Follow Up Smarter. Collect Faster.",
+      "SUBSCRIPTION PAYMENT RECEIPT",
       finalizedReceipt.receiptNumber,
       testOnlyProviderEvent.id,
       customer.name,
-      customer.id,
       customer.email,
-      "Payment amount",
-      "Payment date and time",
-      "Payment mode",
-      "Next renewal date",
-      "PAID - provider verified",
-      "Not applicable - subscription payment",
+      "Receipt issue date",
+      "Payment ID",
+      "Order ID",
+      "Verified billing email",
+      "TOTAL AMOUNT PAID",
+      "Payment method",
+      "Subscription end date / billing period",
+      "PAID",
+      "Test-only monthly invoice collection plan.",
       "SCAN TO VERIFY RECEIPT",
-      "Authorised Signatory"
+      "Thank you for choosing AURON COLLECT"
     ]) {
       assert.ok(receiptPdfText.includes(brandText), `receipt PDF should contain ${brandText}`);
     }
+    assert.equal(receiptPdfText.includes(customer.id), false);
+    assert.equal(receiptPdfText.includes("Test-only receipt integration fixture."), false);
     assert.ok(Buffer.from(finalizedReceipt.pdfBytes).includes(Buffer.from("/Subtype /Image")));
 
     const repeatedFinalization = await finalizeCustomerSubscriptionReceipt(

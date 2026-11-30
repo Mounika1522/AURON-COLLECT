@@ -1,16 +1,20 @@
-import { createHash } from "node:crypto";
-import PDFDocument from "pdfkit";
-import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
+import { createHash, randomBytes } from "node:crypto";
 import prisma from "../config/prisma.js";
 import { customerEmailTemplate } from "./customer-email-templates.js";
 import { sendTrackedCustomerEmail } from "./customer-email-delivery.service.js";
+import {
+  receiptVerificationUrlFor,
+  isBrandedSubscriptionReceiptPdf,
+  renderSubscriptionReceiptPdf
+} from "./subscription-receipt-pdf.service.js";
+import {
+  createReceiptVerificationToken,
+  parseReceiptVerificationToken,
+  verifyReceiptVerificationToken
+} from "./subscription-receipt-verification.service.js";
 
-const logoPath = resolve(
-  dirname(fileURLToPath(import.meta.url)),
-  "../../../public/auron-logo.png"
-);
+const hashVerificationToken = (token) =>
+  createHash("sha256").update(token).digest("hex");
 
 const formatDate = (value) => value
   ? new Intl.DateTimeFormat("en-IN", { dateStyle: "medium" }).format(new Date(value))
@@ -30,8 +34,15 @@ const getPaidBillingPayment = (paymentId, organisationId, db) =>
       ...(organisationId ? { organisationId } : {})
     },
     include: {
-      plan: { select: { name: true } },
-      invoice: true,
+      plan: { select: { name: true, description: true } },
+      invoice: {
+        select: {
+          invoiceNumber: true,
+          createdAt: true,
+          periodStart: true,
+          periodEnd: true
+        }
+      },
       organisation: {
         select: {
           name: true,
@@ -47,71 +58,51 @@ const getPaidBillingPayment = (paymentId, organisationId, db) =>
     }
   });
 
-export const buildOrganizationSubscriptionReceiptPdf = async (payment) => {
-  const logo = await readFile(logoPath);
-  return new Promise((resolve, reject) => {
-    const document = new PDFDocument({ size: "A4", margin: 52 });
-    const chunks = [];
-    document.on("data", (chunk) => chunks.push(chunk));
-    document.on("error", reject);
-    document.on("end", () => resolve(Buffer.concat(chunks)));
+export const buildOrganizationSubscriptionReceiptPdf = async (
+  payment,
+  verificationUrl,
+  { reissuedCopy = false, receiptNumber } = {}
+) => {
+  const account = payment.customer?.portalAccount;
+  const verifiedBillingEmail =
+    account?.emailVerifiedAt && typeof account.email === "string"
+      ? account.email.trim()
+      : null;
+  const billingDetails = payment.customer?.billingAddress;
+  const periodStart = payment.invoice?.periodStart || payment.effectiveAt;
+  const periodEnd = payment.invoice?.periodEnd || payment.periodEndsAt;
 
-    document.save();
-    document.fillColor("#e50914").rect(0, 0, 595.28, 8).fill();
-    document.restore();
-    document.image(logo, 52, 28, { fit: [54, 46] });
-    document.fillColor("#111827").font("Helvetica-Bold").fontSize(16)
-      .text("ALPHA AURON", 120, 35);
-    document.fillColor("#64748b").font("Helvetica").fontSize(8)
-      .text("ALPHA AURON PRIVATE LIMITED", 120, 56);
-    document.fillColor("#111827").font("Helvetica-Bold").fontSize(17)
-      .text("SUBSCRIPTION PAYMENT RECEIPT", 290, 40, { width: 250, align: "right" });
-    document.moveTo(52, 90).lineTo(543, 90).lineWidth(1).strokeColor("#e2e8f0").stroke();
-
-    let y = 116;
-    const row = (label, value) => {
-      document.fillColor("#64748b").font("Helvetica").fontSize(9)
-        .text(label, 52, y, { width: 145 });
-      document.fillColor("#111827").font("Helvetica").fontSize(10)
-        .text(String(value ?? "—"), 205, y, { width: 338 });
-      y += 25;
-    };
-
-    row("Receipt reference", receiptNumberFor(payment));
-    row("Issued", formatDate(payment.invoice.createdAt));
-    row("Organisation", payment.organisation.name);
-    row("Plan", payment.plan.name);
-    row("Billing cycle", payment.billingCycle);
-    row("Payment status", "PAID");
-    row("Payment date", formatDate(payment.paidAt));
-    row("Service period", `${formatDate(payment.effectiveAt)} – ${formatDate(payment.periodEndsAt)}`);
-    row("Razorpay payment reference", payment.razorpayPaymentId);
-
-    document.moveTo(52, y + 3).lineTo(543, y + 3).lineWidth(1).strokeColor("#e2e8f0").stroke();
-    y += 23;
-    document.fillColor("#64748b").font("Helvetica").fontSize(9)
-      .text("AMOUNT PAID", 52, y);
-    document.fillColor("#111827").font("Helvetica-Bold").fontSize(18)
-      .text(`${payment.currency} ${Number(payment.amount).toFixed(2)}`, 205, y - 4, {
-        width: 338
-      });
-    document.fillColor("#64748b").font("Helvetica").fontSize(8)
-      .text("This receipt records the verified payment amount. No tax amount or terms are inferred.", 52, y + 36, {
-        width: 491
-      });
-    document.moveTo(52, 756).lineTo(543, 756).lineWidth(1).strokeColor("#e2e8f0").stroke();
-    document.fillColor("#64748b").font("Helvetica").fontSize(8)
-      .text("Alpha Auron Collect · Generated from verified billing records", 52, 768, {
-        width: 491
-      });
-    document.end();
+  return renderSubscriptionReceiptPdf({
+    receipt: {
+      receiptNumber: receiptNumber || receiptNumberFor(payment),
+      issueDate: payment.invoice.createdAt,
+      paymentId: payment.razorpayPaymentId,
+      orderId: payment.razorpayOrderId,
+      subscriptionReference: payment.subscriptionId,
+      transactionReference: payment.razorpayPaymentId,
+      customerName: payment.organisation.name,
+      verifiedBillingEmail,
+      billingAddress: billingDetails,
+      customerTaxRegistration: payment.customer?.taxRegistration,
+      planName: payment.plan.name,
+      planDescription: payment.plan.description,
+      billingFrequency: payment.billingCycle,
+      subscriptionStartDate: periodStart,
+      subscriptionEndDate: periodEnd,
+      amountPaid: payment.amount,
+      currency: payment.currency,
+      paymentMethod: payment.paymentMethod,
+      paymentStatus: payment.status
+    },
+    verificationUrl,
+    reissuedCopy
   });
 };
 
 const getOrCreateOrganizationSubscriptionReceipt = async (
   paymentId,
   organisationId,
-  { db, buildPdf }
+  { db, buildPdf, verificationOrigin }
 ) => {
   const payment = await getPaidBillingPayment(paymentId, organisationId, db);
   if (!payment?.invoice) return null;
@@ -132,11 +123,14 @@ const getOrCreateOrganizationSubscriptionReceipt = async (
     return { payment, receipt: existing };
   }
 
-  const pdfBytes = await buildPdf(payment);
+  const token = randomBytes(32).toString("base64url");
+  const verificationUrl = receiptVerificationUrlFor(token, verificationOrigin);
+  const pdfBytes = await buildPdf(payment, verificationUrl);
   const receiptData = {
     organisationId: payment.organisationId,
     paymentId: payment.id,
     receiptNumber: receiptNumberFor(payment),
+    verificationTokenHash: hashVerificationToken(token),
     pdfBytes,
     pdfSha256: createHash("sha256").update(pdfBytes).digest("hex")
   };
@@ -170,17 +164,45 @@ const getOrCreateOrganizationSubscriptionReceipt = async (
 export const getOrganizationSubscriptionReceiptPdf = async (
   paymentId,
   organisationId,
-  { db = prisma, buildPdf = buildOrganizationSubscriptionReceiptPdf } = {}
+  {
+    db = prisma,
+    buildPdf = buildOrganizationSubscriptionReceiptPdf,
+    verificationOrigin = process.env.PUBLIC_API_URL
+  } = {}
 ) => {
   const result = await getOrCreateOrganizationSubscriptionReceipt(
     paymentId,
     organisationId,
-    { db, buildPdf }
+    { db, buildPdf, verificationOrigin }
   );
   if (!result) return null;
+  const storedPdfBytes = Buffer.from(result.receipt.pdfBytes);
+  if (isBrandedSubscriptionReceiptPdf(storedPdfBytes)) {
+    return {
+      invoiceNumber: result.receipt.receiptNumber,
+      pdfBytes: storedPdfBytes,
+      reissued: false
+    };
+  }
+
+  const token = createReceiptVerificationToken({
+    type: "organization",
+    recordId: result.payment.id,
+    pdfSha256: result.receipt.pdfSha256
+  });
+  const verificationUrl = receiptVerificationUrlFor(token, verificationOrigin);
+  const reissuedPdfBytes = await buildPdf(
+    result.payment,
+    verificationUrl,
+    {
+      reissuedCopy: true,
+      receiptNumber: result.receipt.receiptNumber
+    }
+  );
   return {
     invoiceNumber: result.receipt.receiptNumber,
-    pdfBytes: Buffer.from(result.receipt.pdfBytes)
+    pdfBytes: reissuedPdfBytes,
+    reissued: true
   };
 };
 
@@ -190,13 +212,14 @@ export const sendOrganizationSubscriptionReceiptEmail = async (
     db = prisma,
     deliver = sendTrackedCustomerEmail,
     env = process.env,
-    buildPdf = buildOrganizationSubscriptionReceiptPdf
+    buildPdf = buildOrganizationSubscriptionReceiptPdf,
+    verificationOrigin = process.env.PUBLIC_API_URL
   } = {}
 ) => {
   const result = await getOrCreateOrganizationSubscriptionReceipt(
     paymentId,
     undefined,
-    { db, buildPdf }
+    { db, buildPdf, verificationOrigin }
   );
   const payment = result?.payment;
   if (!payment?.invoice || !result.receipt) {
@@ -240,4 +263,80 @@ export const sendOrganizationSubscriptionReceiptEmail = async (
       contentType: "application/pdf"
     }]
   }, { db, env });
+};
+
+export const findVerifiedOrganizationSubscriptionReceipt = async (
+  token,
+  db = prisma
+) => {
+  const signedToken = parseReceiptVerificationToken(token, {
+    expectedType: "organization"
+  });
+  if (signedToken) {
+    const receipt = await db.billingPaymentReceipt.findFirst({
+      where: {
+        paymentId: signedToken.recordId,
+        payment: { status: "PAID" }
+      },
+      select: {
+        receiptNumber: true,
+        pdfSha256: true,
+        payment: {
+          select: {
+            razorpayPaymentId: true,
+            amount: true,
+            currency: true,
+            paidAt: true,
+            paymentMethod: true
+          }
+        }
+      }
+    });
+    if (
+      !receipt ||
+      !verifyReceiptVerificationToken(token, {
+        expectedType: "organization",
+        pdfSha256: receipt.pdfSha256
+      })
+    ) return null;
+    return {
+      receiptNumber: receipt.receiptNumber,
+      transactionId: receipt.payment.razorpayPaymentId,
+      amount: receipt.payment.amount,
+      currency: receipt.payment.currency,
+      paidAt: receipt.payment.paidAt,
+      paymentMethod: receipt.payment.paymentMethod
+    };
+  }
+
+  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) {
+    return null;
+  }
+  const receipt = await db.billingPaymentReceipt.findFirst({
+    where: {
+      verificationTokenHash: hashVerificationToken(token),
+      payment: { status: "PAID" }
+    },
+    select: {
+      receiptNumber: true,
+      payment: {
+        select: {
+          razorpayPaymentId: true,
+          amount: true,
+          currency: true,
+          paidAt: true,
+          paymentMethod: true
+        }
+      }
+    }
+  });
+  if (!receipt) return null;
+  return {
+    receiptNumber: receipt.receiptNumber,
+    transactionId: receipt.payment.razorpayPaymentId,
+    amount: receipt.payment.amount,
+    currency: receipt.payment.currency,
+    paidAt: receipt.payment.paidAt,
+    paymentMethod: receipt.payment.paymentMethod
+  };
 };
