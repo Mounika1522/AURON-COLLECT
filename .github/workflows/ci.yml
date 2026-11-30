@@ -42,7 +42,7 @@ jobs:
         run: npm ci
         env:
           NODE_ENV: development
-          DATABASE_URL: postgresql://localhost:5432/auron_collect_app_dev?schema=public
+          DATABASE_URL: postgresql://postgres:postgres@localhost:5432/auron_collect_app_dev?schema=public
       - name: Run backend tests without database integration tests
         run: find src -type f -name '*.test.js' ! -name '*.integration.test.js' -print0 | xargs -0 node --test
 
