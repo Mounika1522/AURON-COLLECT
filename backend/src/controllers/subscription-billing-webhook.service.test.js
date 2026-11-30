@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import test from "node:test";
 import { createRazorpayWebhookHandler } from "./subscription-billing.controller.js";
 
-test("duplicate Razorpay webhook IDs do not process or send a second receipt", async () => {
+test("delayed captured renewal webhooks settle PROCESSING payments and ignore duplicate event IDs", async () => {
   const env = {
     RAZORPAY_MODE: "test",
     RAZORPAY_KEY_ID: "rzp_test_fixture",
@@ -15,7 +15,7 @@ test("duplicate Razorpay webhook IDs do not process or send a second receipt", a
     id: "billing-payment-1",
     organisationId: "org-1",
     planId: "plan-1",
-    status: "CREATED",
+    status: "PROCESSING",
     billingCycle: "MONTHLY",
     amount: "999.00",
     currency: "INR",
@@ -23,7 +23,8 @@ test("duplicate Razorpay webhook IDs do not process or send a second receipt", a
     razorpayPaymentId: null,
     effectiveAt: new Date("2026-11-27T06:00:00.000Z"),
     periodEndsAt: new Date("2026-12-27T06:00:00.000Z"),
-    createdBy: null
+    createdBy: null,
+    renewalSourceSubscriptionId: "source-subscription"
   };
   const receiptsAttempted = new Set();
   let receiptAttempts = 0;
@@ -44,7 +45,8 @@ test("duplicate Razorpay webhook IDs do not process or send a second receipt", a
         },
       },
       subscription: {
-        create: async () => ({ id: "subscription-1" })
+        create: async () => ({ id: "subscription-1" }),
+        updateMany: async () => ({ count: 1 })
       },
       billingInvoice: {
         create: async ({ data }) => ({ id: "invoice-1", ...data })

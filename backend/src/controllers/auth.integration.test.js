@@ -16,6 +16,14 @@ app.get("/api/auth/profile", authMiddleware, (req, res) =>
   res.status(200).json({ success: true, user: req.user }),
 );
 
+const authCookieFrom = (response, name) => {
+  const combinedCookies = response.headers.get("set-cookie") || "";
+  const cookies = response.headers.getSetCookie?.() ||
+    combinedCookies.split(/, (?=[^;,]+=)/);
+  return cookies.find((cookie) => cookie.startsWith(`${name}=`))
+    ?.split(";", 1)[0];
+};
+
 test("staff login validates passwords, JWT claims, roles, and profile isolation", async () => {
   const database = new URL(process.env.DATABASE_URL || "");
   const databaseName = decodeURIComponent(database.pathname.replace(/^\/+/, ""));
@@ -69,14 +77,17 @@ test("staff login validates passwords, JWT claims, roles, and profile isolation"
       assert.equal(loginData.user.organisationId, organisation.id);
       assert.equal(loginData.user.role, roleUser.role);
 
-      const decoded = jwt.verify(loginData.token, jwtSecret);
+      const authCookie = authCookieFrom(loginResponse, "auron_staff_session");
+      assert.match(authCookie || "", /^auron_staff_session=/);
+      const token = authCookie.slice("auron_staff_session=".length);
+      const decoded = jwt.verify(token, jwtSecret);
       assert.equal(decoded.userId, roleUser.id);
       assert.equal(decoded.organisationId, organisation.id);
       assert.equal(decoded.role, roleUser.role);
       assert.equal(decoded.sessionVersion, roleUser.sessionVersion);
 
       const profileResponse = await fetch(`${baseUrl}/api/auth/profile`, {
-        headers: { Authorization: `Bearer ${loginData.token}` },
+        headers: { Cookie: authCookie },
       });
       assert.equal(profileResponse.status, 200);
       const profileData = await profileResponse.json();
@@ -230,7 +241,9 @@ test("staff password changes validate input, affect only the authenticated user,
     assert.equal(changeResponse.status, 200);
     const changeData = await changeResponse.json();
     assert.equal(changeData.success, true);
-    assert.ok(changeData.token);
+    assert.equal(Object.hasOwn(changeData, "token"), false);
+    const newAuthCookie = authCookieFrom(changeResponse, "auron_staff_session");
+    assert.match(newAuthCookie || "", /^auron_staff_session=/);
 
     const oldSessionResponse = await fetch(`${baseUrl}/api/auth/profile`, {
       headers: { Authorization: `Bearer ${oldToken}` },
@@ -238,7 +251,7 @@ test("staff password changes validate input, affect only the authenticated user,
     assert.equal(oldSessionResponse.status, 401);
 
     const newSessionResponse = await fetch(`${baseUrl}/api/auth/profile`, {
-      headers: { Authorization: `Bearer ${changeData.token}` },
+      headers: { Cookie: newAuthCookie },
     });
     assert.equal(newSessionResponse.status, 200);
 

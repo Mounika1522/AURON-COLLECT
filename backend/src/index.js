@@ -1,6 +1,7 @@
 import express from "express";
 import cors from "cors";
 import helmet from "helmet";
+import { createCookieOriginGuard } from "./services/auth-cookie.service.js";
 
 import prisma from "./config/prisma.js";
 import {
@@ -78,6 +79,8 @@ const allowedOrigins = process.env.FRONTEND_URL
   ? process.env.FRONTEND_URL.split(",").map((url) => url.trim())
   : ["http://localhost:5173"];
 
+app.use(createCookieOriginGuard(allowedOrigins));
+
 app.use(
   cors({
     origin: (origin, callback) => {
@@ -88,6 +91,7 @@ app.use(
       return callback(new Error("Not allowed by CORS"));
     },
     methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    credentials: true,
     allowedHeaders: [
       "Content-Type",
       "Authorization",

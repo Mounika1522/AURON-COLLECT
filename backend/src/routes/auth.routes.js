@@ -1,7 +1,12 @@
 
 import express from "express";
 import rateLimit from "express-rate-limit";
-import { changePassword, register, login } from "../controllers/auth.controller.js";
+import {
+  changePassword,
+  login,
+  logout,
+  register
+} from "../controllers/auth.controller.js";
 import {
   forgotStaffPassword,
   resetStaffPassword
@@ -42,6 +47,7 @@ const passwordRecoveryLimiter = rateLimit({
 
 router.post("/register", authRequestLimiter, register);
 router.post("/login", authRequestLimiter, login);
+router.post("/logout", logout);
 router.post("/change-password", authMiddleware, passwordChangeLimiter, changePassword);
 router.post("/password/forgot", passwordRecoveryLimiter, forgotStaffPassword);
 router.post("/password/reset", passwordRecoveryLimiter, resetStaffPassword);

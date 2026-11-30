@@ -15,7 +15,7 @@
     "test:safety": "node --test src/config/runtime-safety.test.js",
     "test:portal": "node --test src/controllers/customer-portal.integration.test.js",
     "test:customer-plans": "node --test src/services/customer-subscription-plan.service.test.js src/controllers/customer-subscription-plan.integration.test.js",
-    "test:billing": "node --test src/services/razorpay.service.test.js src/services/official-subscription-plans.test.js src/services/subscription-billing.service.test.js src/services/subscription-limits.service.test.js src/services/customer-subscription.service.test.js src/services/customer-subscription-receipt.service.test.js src/services/customer-assistant.service.test.js src/controllers/customer-billing-pdf.test.js"
+    "test:billing": "node --test src/services/razorpay.service.test.js src/services/official-subscription-plans.test.js src/services/subscription-billing.service.test.js src/services/subscription-limits.service.test.js src/services/customer-subscription.service.test.js src/services/customer-subscription-receipt.service.test.js src/services/customer-assistant.service.test.js src/services/subscription-auto-renewal.service.test.js src/services/subscription-auto-renewal.scheduler.test.js src/controllers/subscription-billing-webhook.service.test.js src/controllers/customer-billing-pdf.test.js"
   },
   "dependencies": {
     "@prisma/client": "^6.19.3",

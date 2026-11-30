@@ -43,7 +43,13 @@ export const recordCapturedPayment = async (
     return { status: "ALREADY_PAID", payment: current };
   }
   if (
-    current.status !== "CREATED" ||
+    !(
+      current.status === "CREATED" ||
+      (
+        ["PROCESSING", "FAILED"].includes(current.status) &&
+        current.renewalSourceSubscriptionId
+      )
+    ) ||
     current.razorpayOrderId !== gatewayPayment.order_id ||
     current.razorpayPaymentId ||
     gatewayPayment.status !== "captured" ||

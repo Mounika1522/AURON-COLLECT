@@ -518,8 +518,8 @@ export default function App() {
     removeStaffPasswordResetFragment();
   }, []);
   const [isLoggingIn, setIsLoggingIn] = useState(false);
-const [authToken, setAuthToken] = useState('');
-  const [customerToken, setCustomerToken] = useState('');
+const [staffSessionActive, setStaffSessionActive] = useState(false);
+  const [customerSessionActive, setCustomerSessionActive] = useState(false);
   const [customerUser, setCustomerUser] = useState(null);
   const [customerDarkMode, setCustomerDarkMode] = useState(() => {
     try {
@@ -572,13 +572,11 @@ const [authToken, setAuthToken] = useState('');
       }),
     });
 
-    localStorage.removeItem('auron_customer_token');
     localStorage.removeItem('auron_customer_user');
-    setCustomerToken('');
+    setCustomerSessionActive(false);
     setCustomerUser(null);
-    localStorage.setItem('auron_collect_token', response.token);
     localStorage.setItem('auron_collect_user', JSON.stringify(response.user));
-    setAuthToken(response.token);
+    setStaffSessionActive(true);
     setCurrentRole(response.user.role);
     setCurrentUser(response.user);
     setActiveModule('dashboard');
@@ -610,13 +608,11 @@ const handleOrganizationRegistration = async (event) => {
       }),
     });
 
-    localStorage.removeItem('auron_customer_token');
     localStorage.removeItem('auron_customer_user');
-    setCustomerToken('');
+    setCustomerSessionActive(false);
     setCustomerUser(null);
-    localStorage.setItem('auron_collect_token', response.token);
     localStorage.setItem('auron_collect_user', JSON.stringify(response.user));
-    setAuthToken(response.token);
+    setStaffSessionActive(true);
     setCurrentUser(response.user);
     setCurrentRole(response.user.role);
     setActiveModule('dashboard');
@@ -996,7 +992,7 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
   const handleStaffPasswordResetSuccess = () => {
     localStorage.removeItem('auron_collect_token');
     localStorage.removeItem('auron_collect_user');
-    setAuthToken('');
+    setStaffSessionActive(false);
     setCurrentUser(null);
     setCurrentRole('');
     setStaffPassword('');
@@ -1006,30 +1002,32 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     showToast('Your password was reset. Sign in with your new password.');
   };
 
-  const handleStaffPasswordChanged = (token) => {
-    localStorage.setItem('auron_collect_token', token);
-    setAuthToken(token);
+  const handleStaffPasswordChanged = () => {
+    setStaffSessionActive(true);
     showToast('Password updated. Other active sessions were signed out.');
   };
 
   const handleCustomerLogin = (response) => {
-    localStorage.removeItem('auron_collect_token');
     localStorage.removeItem('auron_collect_user');
-    localStorage.setItem('auron_customer_token', response.token);
     localStorage.setItem('auron_customer_user', JSON.stringify(response.user));
-    setAuthToken('');
+    setStaffSessionActive(false);
     setCurrentUser(null);
     setCurrentRole('');
-    setCustomerToken(response.token);
+    setCustomerSessionActive(true);
     setCustomerUser(response.user);
     setActiveModule('dashboard');
     setPortalMode('customer');
   };
 
   const clearCustomerSession = (message) => {
-    localStorage.removeItem('auron_customer_token');
+    apiRequest('/api/auth/logout', {
+      method: 'POST',
+      body: JSON.stringify({}),
+    }).catch((error) => {
+      console.error('Customer sign-out request failed:', error);
+    });
     localStorage.removeItem('auron_customer_user');
-    setCustomerToken('');
+    setCustomerSessionActive(false);
     setCustomerUser(null);
     setPortalMode('auth');
     setAuthTab('customer');
@@ -1037,17 +1035,20 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
   };
 
   useEffect(() => {
+    try {
+      localStorage.removeItem('auron_collect_token');
+      localStorage.removeItem('auron_customer_token');
+    } catch (error) {
+      console.error('Unable to remove legacy browser authentication tokens:', error);
+    }
+
     if (staffResetFlowRef.current) return undefined;
-    const savedToken = localStorage.getItem('auron_collect_token');
-    if (!savedToken) return undefined;
 
     let active = true;
 
-    const validateSavedSession = async () => {
+    const restoreSession = async () => {
       try {
-        const response = await apiRequest('/api/auth/profile', {
-          headers: { Authorization: `Bearer ${savedToken}` },
-        });
+        const response = await apiRequest('/api/auth/profile');
         const profile = response.user;
 
         if (!profile?.userId || !profile?.organisationId) {
@@ -1069,44 +1070,21 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
         localStorage.setItem('auron_collect_user', JSON.stringify(user));
         setCurrentUser(user);
         setCurrentRole(user.role);
-        setAuthToken(savedToken);
+        setStaffSessionActive(true);
         setPortalMode('admin');
+        return;
       } catch (error) {
         if (!active) return;
 
-        if (error.status === 401) {
-          localStorage.removeItem('auron_collect_token');
-          localStorage.removeItem('auron_collect_user');
-          setCurrentUser(null);
-          setCurrentRole('');
-          showToast('Your saved session is invalid or expired. Please sign in again.');
+        if (error.status !== 401) {
+          console.error('Staff session validation failed:', error);
+          showToast('Unable to verify your session. Check the backend connection and sign in again.');
           return;
         }
-
-        console.error('Saved session validation failed:', error);
-        showToast('Unable to verify your saved session. Check the backend connection and sign in again.');
       }
-    };
 
-    validateSavedSession();
-
-    return () => {
-      active = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (staffResetFlowRef.current) return undefined;
-    if (localStorage.getItem('auron_collect_token')) return undefined;
-    const savedToken = localStorage.getItem('auron_customer_token');
-    if (!savedToken) return undefined;
-
-    let active = true;
-    const validateCustomerSession = async () => {
       try {
-        const response = await apiRequest('/api/customer-portal/profile', {
-          headers: { Authorization: `Bearer ${savedToken}` },
-        });
+        const response = await apiRequest('/api/customer-portal/profile');
         if (!response.profile?.emailVerifiedAt) {
           const error = new Error('Customer email verification is required.');
           error.status = 401;
@@ -1128,22 +1106,26 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
         };
         localStorage.setItem('auron_customer_user', JSON.stringify(user));
         setCustomerUser(user);
-        setCustomerToken(savedToken);
+        setCustomerSessionActive(true);
         setPortalMode('customer');
       } catch (error) {
         if (!active) return;
         if (error.status === 401) {
-          localStorage.removeItem('auron_customer_token');
           localStorage.removeItem('auron_customer_user');
-          showToast('Your customer session has expired or is no longer active. Please sign in again.');
+          apiRequest('/api/auth/logout', {
+            method: 'POST',
+            body: JSON.stringify({}),
+          }).catch((logoutError) => {
+            console.error('Expired session cookie cleanup failed:', logoutError);
+          });
         } else {
-          console.error('Saved customer session validation failed:', error);
-          showToast('Unable to verify your customer session. Check the backend connection and sign in again.');
+          console.error('Customer session validation failed:', error);
+          showToast('Unable to verify your session. Check the backend connection and sign in again.');
         }
       }
     };
 
-    validateCustomerSession();
+    restoreSession();
     return () => {
       active = false;
     };
@@ -1157,9 +1139,7 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
   const refreshRecentAutomatedEmails = async () => {
     setIsLoadingRecentAutomatedEmails(true);
     try {
-      const response = await apiRequest('/api/admin-notifications/recent-email-reminders', {
-        headers: { Authorization: `Bearer ${authToken}` },
-      });
+      const response = await apiRequest('/api/admin-notifications/recent-email-reminders');
       setRecentAutomatedEmails(response.emailReminders || []);
       setRecentAutomatedEmailsError('');
     } catch (error) {
@@ -1176,11 +1156,10 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     }
 
     try {
-      const headers = { Authorization: `Bearer ${authToken}` };
       const [dashboard, ageing, queue] = await Promise.all([
-        apiRequest(`/api/dashboard${dashboardFilterQuery}`, { headers }),
-        apiRequest(`/api/ageing${dashboardFilterQuery}`, { headers }),
-        apiRequest(`/api/collections/queue${dashboardFilterQuery}`, { headers }),
+        apiRequest(`/api/dashboard${dashboardFilterQuery}`),
+        apiRequest(`/api/ageing${dashboardFilterQuery}`),
+        apiRequest(`/api/collections/queue${dashboardFilterQuery}`),
       ]);
       setBackendDashboard(dashboard.dashboard || null);
       setBackendAgeing(ageing);
@@ -1190,15 +1169,25 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     }
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    try {
+      await apiRequest('/api/auth/logout', {
+        method: 'POST',
+        body: JSON.stringify({}),
+      });
+    } catch (error) {
+      console.error('Sign-out request failed:', error);
+      showToast('Signed out in this tab, but the server could not confirm cookie cleanup.');
+    }
+
     localStorage.removeItem('auron_collect_token');
     localStorage.removeItem('auron_collect_user');
     localStorage.removeItem('auron_customer_token');
     localStorage.removeItem('auron_customer_user');
-    setAuthToken('');
+    setStaffSessionActive(false);
     setCurrentUser(null);
     setCurrentRole('');
-    setCustomerToken('');
+    setCustomerSessionActive(false);
     setCustomerUser(null);
     setCustomers([]);
     setInvoices([]);
@@ -1334,14 +1323,14 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
   }, [ptps, receipts, enrichedInvoices]);
   // Fetch Dashboard Data from Backend
 useEffect(() => {
-  if (!authToken) return;
+  if (!staffSessionActive) return;
 
   if (dashboardDateRange.error) {
     return;
   }
 
   let active = true;
-  const headers = { Authorization: `Bearer ${authToken}` };
+  const headers = {};
   Promise.all([
     apiRequest(`/api/dashboard${dashboardFilterQuery}`, { headers }),
     apiRequest(`/api/ageing${dashboardFilterQuery}`, { headers }),
@@ -1368,17 +1357,14 @@ useEffect(() => {
   return () => {
     active = false;
   };
-}, [authToken, dashboardFilterQuery, dashboardDateRange.error]);
+}, [staffSessionActive, dashboardFilterQuery, dashboardDateRange.error]);
   // Fetch Customers from Backend
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchCustomers = async () => {
       try {
         const response = await apiRequest('/api/customers', {
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
         });
 
         const mappedCustomers = (response.customers || []).map(mapCustomer);
@@ -1398,17 +1384,14 @@ setRcpForm((prev) => ({
     };
 
     fetchCustomers();
-  }, [authToken]);
+  }, [staffSessionActive]);
   // Fetch Invoices from Backend
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchInvoices = async () => {
       try {
         const response = await apiRequest('/api/invoices', {
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
         });
 
         const mappedInvoices = (response.invoices || []).map(mapInvoice);
@@ -1420,17 +1403,14 @@ setRcpForm((prev) => ({
     };
 
     fetchInvoices();
-  }, [authToken]);
+  }, [staffSessionActive]);
     // Fetch Receipts from Backend
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchReceipts = async () => {
       try {
         const response = await apiRequest('/api/receipts', {
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
         });
 
         const mappedReceipts = (response.receipts || []).map(mapReceipt);
@@ -1442,15 +1422,14 @@ setRcpForm((prev) => ({
     };
 
     fetchReceipts();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchVerifiedSubscriptionReceipts = async () => {
       try {
         const response = await apiRequest('/api/receipts/customer-subscriptions', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
         setVerifiedSubscriptionReceipts(response.receipts || []);
       } catch (error) {
@@ -1459,15 +1438,14 @@ setRcpForm((prev) => ({
     };
 
     fetchVerifiedSubscriptionReceipts();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchPromises = async () => {
       try {
         const response = await apiRequest('/api/promises', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
 
         const mappedPromises = (response.promises || []).map(mapPromise);
@@ -1479,15 +1457,14 @@ setRcpForm((prev) => ({
     };
 
     fetchPromises();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchDisputes = async () => {
       try {
         const response = await apiRequest('/api/disputes', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
 
         const mappedDisputes = (response.disputes || []).map(mapDispute);
@@ -1499,15 +1476,14 @@ setRcpForm((prev) => ({
     };
 
     fetchDisputes();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchTasks = async () => {
       try {
         const response = await apiRequest('/api/tasks', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
 
         const mappedTasks = (response.tasks || []).map(mapTask);
@@ -1519,15 +1495,14 @@ setRcpForm((prev) => ({
     };
 
     fetchTasks();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchCreditAdjustments = async () => {
       try {
         const response = await apiRequest('/api/credit-adjustments', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
 
         const mappedCreditNotes = (response.adjustments || []).map(mapCreditAdjustment);
@@ -1539,15 +1514,14 @@ setRcpForm((prev) => ({
     };
 
     fetchCreditAdjustments();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     const fetchCommunications = async () => {
       try {
         const response = await apiRequest('/api/communications', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
 
         const mappedLogs = (response.communications || []).map(mapCommunication);
@@ -1559,16 +1533,15 @@ setRcpForm((prev) => ({
     };
 
     fetchCommunications();
-  }, [authToken]);
+  }, [staffSessionActive]);
 
   useEffect(() => {
-    if (!authToken || activeModule !== 'dashboard') return undefined;
+    if (!staffSessionActive || activeModule !== 'dashboard') return undefined;
     let active = true;
     const fetchAutomatedEmails = async () => {
       setIsLoadingRecentAutomatedEmails(true);
       try {
         const response = await apiRequest('/api/admin-notifications/recent-email-reminders', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
         if (active) {
           setRecentAutomatedEmails(response.emailReminders || []);
@@ -1590,10 +1563,10 @@ setRcpForm((prev) => ({
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [authToken, activeModule]);
+  }, [staffSessionActive, activeModule]);
 
   useEffect(() => {
-    if (!authToken) return;
+    if (!staffSessionActive) return;
 
     let active = true;
     setIsLoadingData(true);
@@ -1601,17 +1574,14 @@ setRcpForm((prev) => ({
     const loadAuxiliaryData = async () => {
       const requests = [
         apiRequest('/api/reminders', {
-          headers: { Authorization: `Bearer ${authToken}` },
         }).then((response) => {
           if (active) setReminders((response.reminders || []).map(mapReminder));
         }),
         apiRequest('/api/reminders/templates', {
-          headers: { Authorization: `Bearer ${authToken}` },
         }).then((response) => {
           if (active) setReminderTemplates(response.templates || []);
         }),
         apiRequest('/api/subscriptions/plans', {
-          headers: { Authorization: `Bearer ${authToken}` },
         }).then((response) => {
           if (!Array.isArray(response?.plans)) {
             throw new TypeError('Subscription plans API returned an invalid response.');
@@ -1633,7 +1603,6 @@ setRcpForm((prev) => ({
       if (currentRole === 'SUPER_ADMIN') {
         requests.push(
           apiRequest('/api/subscriptions/plans/configuration', {
-            headers: { Authorization: `Bearer ${authToken}` },
           }).then((response) => {
             if (!Array.isArray(response?.plans)) {
               throw new TypeError('Subscription plan configuration API returned an invalid response.');
@@ -1670,7 +1639,6 @@ setRcpForm((prev) => ({
     const loadSubscription = async () => {
       try {
         const historyResponse = await apiRequest('/api/subscriptions/billing/history', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
         if (!Array.isArray(historyResponse?.invoices)) {
           throw new TypeError('Subscription billing history API returned an invalid response.');
@@ -1687,10 +1655,8 @@ setRcpForm((prev) => ({
       try {
         const [subscriptionResponse, usageResponse] = await Promise.all([
           apiRequest('/api/subscriptions/current', {
-            headers: { Authorization: `Bearer ${authToken}` },
           }),
           apiRequest('/api/subscriptions/usage', {
-            headers: { Authorization: `Bearer ${authToken}` },
           }),
         ]);
         if (active) {
@@ -1725,7 +1691,7 @@ setRcpForm((prev) => ({
     return () => {
       active = false;
     };
-  }, [authToken, currentRole]);
+  }, [staffSessionActive, currentRole]);
 
   const visibleDashboard = dashboardDateRange.error || isLoadingDashboard || isLoadingData
     ? null
@@ -1823,9 +1789,6 @@ setRcpForm((prev) => ({
   try {
     const response = await apiRequest('/api/customers', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
       body: JSON.stringify({
         ...custForm,
         customerCode: custForm.customerCode.trim() || null,
@@ -1862,9 +1825,6 @@ setRcpForm((prev) => ({
 
     try {
       const customersResponse = await apiRequest('/api/customers', {
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-        },
       });
 
       const mappedCustomers = (
@@ -1895,9 +1855,6 @@ const handleUpdateCustomer = async (e) => {
   try {
     const response = await apiRequest(`/api/customers/${editingCustomerId}`, {
       method: 'PUT',
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
       body: JSON.stringify({
         ...custForm,
         creditLimit: custForm.creditLimit
@@ -1935,7 +1892,6 @@ const handleDeleteCustomer = async (customer) => {
   try {
     await apiRequest(`/api/customers/${customer.id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
     });
 
     setCustomers((previous) => previous.filter((item) => item.id !== customer.id));
@@ -1955,7 +1911,6 @@ const handleDeleteInvoice = async (invoice) => {
   try {
     await apiRequest(`/api/invoices/${invoice.id}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
     });
 
     setInvoices((previous) => previous.filter((item) => item.id !== invoice.id));
@@ -1972,7 +1927,6 @@ const handleCreateTask = async (event) => {
   try {
     const response = await apiRequest('/api/tasks', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({
         ...taskForm,
         invoiceId: taskForm.invoiceId || undefined,
@@ -2001,7 +1955,6 @@ const handleCompleteTask = async (task) => {
   try {
     const response = await apiRequest(`/api/tasks/${task.id}`, {
       method: 'PUT',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ status: 'COMPLETED' }),
     });
     const updatedTask = mapTask(response.task);
@@ -2019,7 +1972,6 @@ const handleCreatePromise = async (event) => {
   try {
     const response = await apiRequest('/api/promises', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify(promiseForm),
     });
     setPtps((previous) => [mapPromise(response.promise), ...previous]);
@@ -2043,7 +1995,6 @@ const handlePromiseStatus = async (promise, status) => {
   try {
     const response = await apiRequest(`/api/promises/${promise.id}/status`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ status }),
     });
     const updatedPromise = mapPromise(response.promise);
@@ -2061,7 +2012,6 @@ const handleCreateDispute = async (event) => {
   try {
     const response = await apiRequest('/api/disputes', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({
         ...disputeForm,
         disputedAmount: disputeForm.disputedAmount || undefined,
@@ -2092,7 +2042,6 @@ const handleResolveDispute = async (dispute) => {
   try {
     const response = await apiRequest(`/api/disputes/${dispute.id}/resolve`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ resolution: resolution.trim() }),
     });
     const updatedDispute = mapDispute(response.dispute);
@@ -2110,7 +2059,6 @@ const handleCreateAdjustment = async (event) => {
   try {
     const response = await apiRequest('/api/credit-adjustments', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify(adjustmentForm),
     });
     setCreditNotes((previous) => [mapCreditAdjustment(response.adjustment), ...previous]);
@@ -2132,7 +2080,6 @@ const handleAdjustmentDecision = async (adjustment, decision) => {
   try {
     const response = await apiRequest(`/api/credit-adjustments/${adjustment.id}/${decision}`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${authToken}` },
       ...(body && { body: JSON.stringify(body) }),
     });
     const updatedAdjustment = mapCreditAdjustment(response.adjustment);
@@ -2168,7 +2115,6 @@ const handleCreateReminder = async (event) => {
 
     const response = await apiRequest('/api/reminders', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({
         ...reminderForm,
         channel: 'EMAIL',
@@ -2191,7 +2137,6 @@ const handleReminderStatus = async (reminder, status) => {
   try {
     const response = await apiRequest(`/api/reminders/${reminder.id}/status`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ status }),
     });
     const updatedReminder = mapReminder(response.reminder);
@@ -2207,7 +2152,6 @@ const handleReminderStatus = async (reminder, status) => {
 
 const refreshReminderHistory = async () => {
   const response = await apiRequest('/api/reminders', {
-    headers: { Authorization: `Bearer ${authToken}` },
   });
   setReminders((response.reminders || []).map(mapReminder));
 };
@@ -2223,7 +2167,6 @@ const handlePreviewReminderEmail = async (reminder) => {
   setLoadingReminderPreviewId(reminder.id);
   try {
     const response = await apiRequest(`/api/reminders/${reminder.id}/preview`, {
-      headers: { Authorization: `Bearer ${authToken}` },
     });
     setReminderEmailPreview(response.preview);
   } catch (error) {
@@ -2246,7 +2189,6 @@ const handleSendReminderNow = async () => {
   try {
     await apiRequest(`/api/reminders/${reminderId}/send-now`, {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
     });
     setReminderToSend(null);
     setReminderEmailPreview(null);
@@ -2286,7 +2228,6 @@ const handleDeleteReminder = async () => {
   try {
     await apiRequest(`/api/reminders/${reminderId}`, {
       method: 'DELETE',
-      headers: { Authorization: `Bearer ${authToken}` },
     });
 
     setReminders((previous) => previous.filter((item) => item.id !== reminderId));
@@ -2315,7 +2256,6 @@ const handleCreateReminderTemplate = async (event) => {
   try {
     const response = await apiRequest('/api/reminders/templates', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ ...templateForm, channel: 'EMAIL' }),
     });
     setReminderTemplates((previous) => [response.template, ...previous]);
@@ -2332,7 +2272,6 @@ const handleToggleReminderTemplate = async (template) => {
   try {
     const response = await apiRequest(`/api/reminders/templates/${template.id}`, {
       method: 'PATCH',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({ isActive: !template.isActive }),
     });
     setReminderTemplates((previous) => previous.map((item) =>
@@ -2350,7 +2289,6 @@ const handleCreateCommunication = async (event) => {
   try {
     const response = await apiRequest('/api/communications', {
       method: 'POST',
-      headers: { Authorization: `Bearer ${authToken}` },
       body: JSON.stringify({
         ...communicationForm,
         invoiceId: communicationForm.invoiceId || undefined,
@@ -2392,7 +2330,6 @@ const handleTriggerReminders = async () => {
     try {
       const response = await apiRequest('/api/reminders', {
         method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({
           customerId: invoice.customerId,
           invoiceId: invoice.id,
@@ -2430,7 +2367,7 @@ const downloadProtectedFile = async (endpoint, fallbackName, print = false) => {
 
   try {
     const response = await fetch(`${import.meta.env.VITE_API_URL || ''}${endpoint}`, {
-      headers: { Authorization: `Bearer ${authToken}` },
+      credentials: 'include',
     });
 
     if (!response.ok) {
@@ -2495,7 +2432,6 @@ const handleLoadReport = async () => {
       ? `/api/ageing${dashboardFilterQuery}`
       : `/api/reports/${selectedReport}`;
     const response = await apiRequest(endpoint, {
-      headers: { Authorization: `Bearer ${authToken}` },
     });
     const reportKey = {
       invoices: 'invoices',
@@ -2589,8 +2525,7 @@ const handleGenerateStatement = async () => {
       toDate: statementToDate,
     });
     const response = await apiRequest(
-      `/api/statements/${statementCustomerId}?${query}`,
-      { headers: { Authorization: `Bearer ${authToken}` } }
+      `/api/statements/${statementCustomerId}?${query}`
     );
     setStatementData(response.statement);
   } catch (error) {
@@ -2642,7 +2577,6 @@ const handlePrintStatement = async () => {
 
 const refreshBillingDetails = async () => {
   const historyResponse = await apiRequest('/api/subscriptions/billing/history', {
-    headers: { Authorization: `Bearer ${authToken}` },
   });
   if (!Array.isArray(historyResponse?.invoices)) {
     throw new TypeError('Subscription billing history API returned an invalid response.');
@@ -2652,10 +2586,8 @@ const refreshBillingDetails = async () => {
   try {
     const [subscriptionResponse, usageResponse] = await Promise.all([
       apiRequest('/api/subscriptions/current', {
-        headers: { Authorization: `Bearer ${authToken}` },
       }),
       apiRequest('/api/subscriptions/usage', {
-        headers: { Authorization: `Bearer ${authToken}` },
       }),
     ]);
     const subscription = subscriptionResponse?.subscription;
@@ -2739,7 +2671,6 @@ const handleSubscriptionCheckout = async (
     const order = await apiRequest('/api/subscriptions/orders', {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${authToken}`,
         'Content-Type': 'application/json',
         'Idempotency-Key': idempotencyKey,
       },
@@ -2767,7 +2698,6 @@ const handleSubscriptionCheckout = async (
           await apiRequest('/api/subscriptions/orders/verify', {
             method: 'POST',
             headers: {
-              Authorization: `Bearer ${authToken}`,
               'Content-Type': 'application/json',
             },
             body: JSON.stringify({
@@ -2809,7 +2739,6 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
       `/api/subscriptions/${encodeURIComponent(subscription.id)}/${action}-auto-renew`,
       {
         method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
         body: JSON.stringify({}),
       }
     );
@@ -2826,10 +2755,8 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
 const refreshPlanConfigurations = async () => {
   const [configResponse, plansResponse] = await Promise.all([
     apiRequest('/api/subscriptions/plans/configuration', {
-      headers: { Authorization: `Bearer ${authToken}` },
     }),
     apiRequest('/api/subscriptions/plans', {
-      headers: { Authorization: `Bearer ${authToken}` },
     }),
   ]);
   if (!Array.isArray(configResponse?.plans) || !Array.isArray(plansResponse?.plans)) {
@@ -2857,7 +2784,6 @@ const handleSavePlanProposal = async (plan) => {
     await apiRequest(`/api/subscriptions/plans/${encodeURIComponent(plan.code)}/configuration`, {
       method: 'PATCH',
       headers: {
-        Authorization: `Bearer ${authToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({
@@ -2885,7 +2811,6 @@ const handleApprovePlan = async (plan, approval) => {
     await apiRequest(`/api/subscriptions/plans/${encodeURIComponent(plan.code)}/approve`, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${authToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({ [approval]: true }),
@@ -2930,9 +2855,6 @@ const handleApprovePlan = async (plan, approval) => {
     // 1. Create receipt in backend
     const response = await apiRequest('/api/receipts', {
       method: 'POST',
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
       body: JSON.stringify({
         receiptNumber: rcpForm.receiptNumber,
         receiptDate: rcpForm.receiptDate,
@@ -2954,9 +2876,6 @@ const handleApprovePlan = async (plan, approval) => {
     for (const allocation of allocEntries) {
       await apiRequest('/api/receipts/allocate', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-        },
         body: JSON.stringify({
           receiptId: createdReceipt.id,
           invoiceId: allocation.invoiceId,
@@ -2967,9 +2886,6 @@ const handleApprovePlan = async (plan, approval) => {
 
     // 3. Refresh receipts from backend
     const receiptsResponse = await apiRequest('/api/receipts', {
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
     });
 
     const mappedReceipts = (receiptsResponse.receipts || []).map(mapReceipt);
@@ -2978,9 +2894,6 @@ const handleApprovePlan = async (plan, approval) => {
 
     // 4. Refresh invoices from backend
     const invoicesResponse = await apiRequest('/api/invoices', {
-      headers: {
-        Authorization: `Bearer ${authToken}`,
-      },
     });
 
     const mappedInvoices = (invoicesResponse.invoices || []).map(mapInvoice);
@@ -3011,10 +2924,8 @@ const handleApprovePlan = async (plan, approval) => {
       try {
         const [receiptsResponse, invoicesResponse] = await Promise.all([
           apiRequest('/api/receipts', {
-            headers: { Authorization: `Bearer ${authToken}` },
           }),
           apiRequest('/api/invoices', {
-            headers: { Authorization: `Bearer ${authToken}` },
           }),
         ]);
         setReceipts((receiptsResponse.receipts || []).map(mapReceipt));
@@ -3048,17 +2959,14 @@ const handleApprovePlan = async (plan, approval) => {
       for (const allocation of activeAllocations) {
         await apiRequest(`/api/receipts/allocations/${allocation.id}/reverse`, {
           method: 'POST',
-          headers: { Authorization: `Bearer ${authToken}` },
           body: JSON.stringify({ reason: reason.trim() }),
         });
       }
 
       const [receiptResponse, invoiceResponse] = await Promise.all([
         apiRequest('/api/receipts', {
-          headers: { Authorization: `Bearer ${authToken}` },
         }),
         apiRequest('/api/invoices', {
-          headers: { Authorization: `Bearer ${authToken}` },
         }),
       ]);
 
@@ -3082,9 +2990,6 @@ const handleApprovePlan = async (plan, approval) => {
         `/api/invoices/${invoiceToIssue.id}`,
         {
           method: 'PUT',
-          headers: {
-            Authorization: `Bearer ${authToken}`,
-          },
           body: JSON.stringify({
             status: 'ISSUED',
           }),
@@ -3124,7 +3029,7 @@ const handleApprovePlan = async (plan, approval) => {
       `${import.meta.env.VITE_API_URL || ''}/api/invoices/import/${endpoint}`,
       {
         method: 'POST',
-        headers: { Authorization: `Bearer ${authToken}` },
+        credentials: 'include',
         body: formData,
       }
     );
@@ -3155,7 +3060,6 @@ const handleApprovePlan = async (plan, approval) => {
 
       try {
         const response = await apiRequest('/api/invoices', {
-          headers: { Authorization: `Bearer ${authToken}` },
         });
         setInvoices((response.invoices || []).map(mapInvoice));
         await refreshPortfolioSummaries();
@@ -3188,9 +3092,6 @@ const handleApprovePlan = async (plan, approval) => {
     try {
       const response = await apiRequest('/api/invoices', {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${authToken}`,
-        },
         body: JSON.stringify({
           invoiceNumber: `INV-${new Date().getFullYear()}-${Date.now()}`,
           customerId: cust.id,
@@ -3390,7 +3291,7 @@ const handleApprovePlan = async (plan, approval) => {
               <CustomerAuth
                 onLogin={handleCustomerLogin}
                 onBackToStaff={() => {
-                  if (authToken && currentUser) {
+                  if (staffSessionActive && currentUser) {
                     setAuthTab('staff');
                     setPortalMode('admin');
                   } else {
@@ -3403,7 +3304,7 @@ const handleApprovePlan = async (plan, approval) => {
               />
             </Suspense>
           )}
-          {authTab === 'customer' && authToken && currentUser && (
+          {authTab === 'customer' && staffSessionActive && currentUser && (
             <button
               type="button"
               onClick={() => {
@@ -3538,18 +3439,13 @@ const handleApprovePlan = async (plan, approval) => {
 
   // --- AUTHENTICATED CUSTOMER PORTAL ---
   if (portalMode === 'customer') {
-    if (!customerToken) return null;
+    if (!customerSessionActive) return null;
 
     return (
       <Suspense fallback={<div className={`min-h-screen grid place-items-center ${customerTheme.bgCanvas}`} role="status">Loading customer portal…</div>}>
         <CustomerPortal
-          token={customerToken}
           user={customerUser}
           onOrganizationContactSales={() => showToast('Contact Alpha Auron to discuss Enterprise pricing.')}
-          onTokenChange={(token) => {
-            localStorage.setItem('auron_customer_token', token);
-            setCustomerToken(token);
-          }}
           onSessionExpired={() => clearCustomerSession('Your customer session expired. Please sign in again.')}
           onLogout={(message) => clearCustomerSession(message || 'You have been signed out.')}
           darkMode={customerDarkMode}
@@ -3618,11 +3514,10 @@ const handleApprovePlan = async (plan, approval) => {
 
       {/* TOP HEADER BAR */}
       <AdminHeader
-  key={authToken || 'admin-header'}
+  key={staffSessionActive || 'admin-header'}
   orgSettings={orgSettings}
   currentRole={currentRole}
   currentUser={currentUser}
-  authToken={authToken}
   onLogout={handleLogout}
   onPasswordChanged={handleStaffPasswordChanged}
   onOpenSettings={() => {
@@ -5782,7 +5677,6 @@ secondaryColor={orgSettings.secondaryColor}
 
               <Suspense fallback={<div className={`rounded-2xl border p-5 text-xs ${bgCard} ${textMuted}`} role="status">Loading customer plans…</div>}>
                 <OrganizationCustomerPlanManager
-                  token={authToken}
                   role={currentRole}
                   active={activeModule === 'billing'}
                   bgCard={bgCard}

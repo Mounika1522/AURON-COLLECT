@@ -51,7 +51,6 @@ export default function AdminHeader({
   orgSettings,
   currentRole,
   currentUser,
-  authToken,
   onLogout,
   onPasswordChanged,
   onOpenSettings,
@@ -86,15 +85,11 @@ export default function AdminHeader({
   const profileTrigger = useRef(null);
 
   useEffect(() => {
-    if (!authToken) return undefined;
-
     let active = true;
     const loadNotifications = async () => {
       if (active) setNotificationsLoading(true);
       try {
-        const response = await apiRequest('/api/admin-notifications', {
-          headers: { Authorization: `Bearer ${authToken}` },
-        });
+        const response = await apiRequest('/api/admin-notifications');
         if (!active) return;
         setNotifications(response.notifications || []);
         setUnreadCount(Number(response.unreadCount || 0));
@@ -114,7 +109,7 @@ export default function AdminHeader({
       active = false;
       window.clearInterval(intervalId);
     };
-  }, [authToken]);
+  }, []);
 
   const handleMarkNotificationRead = async (notification) => {
     if (!notification.unread || markingNotification) return;
@@ -123,7 +118,6 @@ export default function AdminHeader({
     try {
       await apiRequest(`/api/admin-notifications/${encodeURIComponent(notification.id)}/read`, {
         method: 'PATCH',
-        headers: { Authorization: `Bearer ${authToken}` },
       });
       setNotifications((previous) => previous.map((item) =>
         item.id === notification.id ? { ...item, unread: false, readAt: new Date().toISOString() } : item
@@ -174,14 +168,10 @@ export default function AdminHeader({
     setPasswordChanging(true);
     setPasswordChangeError("");
     try {
-      const response = await apiRequest("/api/auth/change-password", {
+      await apiRequest("/api/auth/change-password", {
         method: "POST",
-        headers: { Authorization: `Bearer ${authToken}` },
         body: JSON.stringify(passwordForm),
       });
-      if (!response.token) {
-        throw new Error("Password changed, but your session could not be refreshed. Sign in again.");
-      }
 
       setPasswordForm({
         currentPassword: "",
@@ -189,7 +179,7 @@ export default function AdminHeader({
         confirmPassword: "",
       });
       setShowPasswordChange(false);
-      onPasswordChanged?.(response.token);
+      onPasswordChanged?.();
     } catch (error) {
       setPasswordChangeError(error.message || "Unable to change your password.");
     } finally {

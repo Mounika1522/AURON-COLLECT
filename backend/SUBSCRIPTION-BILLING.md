@@ -154,6 +154,24 @@ Before deploying the billing migration, verify that `DATABASE_URL` targets
 `auron_collect_app_dev`. Non-production Prisma CLI commands load
 `backend/.env.local` and run the development database safety check; never point
 a migration at the preserved `auron_collect_app` database.
-Renewals are manual. A paid plan change starts at the current renewal date,
+Auto-renewals use one local payment record and a persisted Razorpay Order per
+renewal attempt. Before submitting a recurring charge and before recovering an
+ambiguous attempt, the scheduler fetches the payments for that same order.
+Captured payments are applied idempotently; failed payments advance the
+existing bounded retry schedule; authorized or otherwise unresolved payments
+remain `PROCESSING` and are not charged again.
+
+A stale `PROCESSING` attempt is reconciled after 30 minutes. The recurring
+request may be retried only when Razorpay reports the existing order as
+`created` and returns no payments for it; the retry reuses that order rather
+than creating a new charge order. If provider state is pending, contradictory,
+or unavailable, the attempt remains pending for a later reconciliation. This
+favors avoiding duplicate charges over automatically retrying an outcome that
+cannot be proven safe.
+
+Delayed capture webhooks may settle a renewal payment in `PROCESSING`, while
+duplicate event IDs and already-paid records remain idempotent. Verify these
+paths in Razorpay Test Mode before release; customer subscription billing
+remains Test-Mode only. A paid plan change starts at the current renewal date,
 without proration. Billing PDFs show the charged amount without an inferred tax
 calculation. No automatic payment mandates are created.

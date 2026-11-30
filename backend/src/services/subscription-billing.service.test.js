@@ -311,3 +311,104 @@ test("only an exactly matching captured order can create a subscription and invo
   assert.equal(success.status, "PAID");
   assert.deepEqual(created, ["subscription", "invoice", "audit"]);
 });
+
+test("a delayed captured organization renewal settles from PROCESSING", async () => {
+  const renewalPayment = {
+    id: "billing-renewal-payment",
+    status: "PROCESSING",
+    renewalSourceSubscriptionId: "source-subscription",
+    organisationId: "org-1",
+    planId: "plan-1",
+    billingCycle: "MONTHLY",
+    amount: new Prisma.Decimal("999.00"),
+    currency: "INR",
+    razorpayOrderId: "order_test_renewal",
+    razorpayPaymentId: null,
+    effectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+    periodEndsAt: new Date("2026-02-01T00:00:00.000Z"),
+    createdBy: null
+  };
+  const created = [];
+  const tx = {
+    $queryRaw: async () => [],
+    billingPayment: {
+      findUnique: async () => renewalPayment,
+      update: async ({ data }) => ({
+        ...renewalPayment,
+        ...data,
+        plan: { code: "STARTER", name: "Starter" },
+        subscription: { id: "replacement-subscription" }
+      })
+    },
+    subscription: {
+      create: async () => ({ id: "replacement-subscription" }),
+      updateMany: async ({ data }) => created.push(["source", data])
+    },
+    billingInvoice: {
+      create: async () => created.push(["invoice"])
+    },
+    auditLog: {
+      create: async () => created.push(["audit"])
+    }
+  };
+
+  const result = await recordCapturedPayment(tx, renewalPayment, {
+    id: "pay_test_renewal",
+    order_id: renewalPayment.razorpayOrderId,
+    status: "captured",
+    currency: "INR",
+    amount: 99900
+  });
+
+  assert.equal(result.status, "PAID");
+  assert.ok(created.some(([kind, data]) =>
+    kind === "source" && data.status === "EXPIRED"
+  ));
+  assert.ok(created.some(([kind]) => kind === "invoice"));
+});
+
+test("a confirmed captured organization renewal can recover from a stale FAILED state", async () => {
+  const renewalPayment = {
+    id: "billing-renewal-payment",
+    status: "FAILED",
+    renewalSourceSubscriptionId: "source-subscription",
+    organisationId: "org-1",
+    planId: "plan-1",
+    billingCycle: "MONTHLY",
+    amount: new Prisma.Decimal("999.00"),
+    currency: "INR",
+    razorpayOrderId: "order_test_renewal",
+    razorpayPaymentId: null,
+    effectiveAt: new Date("2026-01-01T00:00:00.000Z"),
+    periodEndsAt: new Date("2026-02-01T00:00:00.000Z"),
+    createdBy: null
+  };
+  const tx = {
+    $queryRaw: async () => [],
+    billingPayment: {
+      findUnique: async () => renewalPayment,
+      update: async ({ data }) => ({
+        ...renewalPayment,
+        ...data,
+        plan: { code: "STARTER", name: "Starter" },
+        subscription: { id: "replacement-subscription" }
+      })
+    },
+    subscription: {
+      create: async () => ({ id: "replacement-subscription" }),
+      updateMany: async () => ({ count: 1 })
+    },
+    billingInvoice: { create: async () => ({ id: "invoice-1" }) },
+    auditLog: { create: async () => ({ id: "audit-1" }) }
+  };
+
+  const result = await recordCapturedPayment(tx, renewalPayment, {
+    id: "pay_test_renewal",
+    order_id: renewalPayment.razorpayOrderId,
+    status: "captured",
+    currency: "INR",
+    amount: 99900
+  });
+
+  assert.equal(result.status, "PAID");
+});

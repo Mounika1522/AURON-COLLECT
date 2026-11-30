@@ -9,7 +9,6 @@ const suggestions = [
 ];
 
 export default function CustomerAuronAssistant({
-  token,
   darkMode,
   onSessionExpired
 }) {
@@ -37,9 +36,7 @@ export default function CustomerAuronAssistant({
 
   useEffect(() => {
     let active = true;
-    apiRequest("/api/customer-portal/assistant/history", {
-      headers: { Authorization: `Bearer ${token}` }
-    })
+    apiRequest("/api/customer-portal/assistant/history")
       .then((response) => {
         if (active && response.messages?.length) {
           setMessages(response.messages.map((item) => ({
@@ -59,7 +56,7 @@ export default function CustomerAuronAssistant({
     return () => {
       active = false;
     };
-  }, [token]);
+  }, []);
 
   useEffect(() => {
     scrollContainer.current?.scrollTo({
@@ -78,7 +75,6 @@ export default function CustomerAuronAssistant({
     try {
       const response = await apiRequest("/api/customer-portal/assistant/chat", {
         method: "POST",
-        headers: { Authorization: `Bearer ${token}` },
         body: JSON.stringify({ message })
       });
       setMessages((items) => [...items, { role: "assistant", text: response.reply }]);

@@ -5,6 +5,7 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
+import { setCustomerAuthCookie } from "../services/auth-cookie.service.js";
 import { Prisma } from "@prisma/client";
 import {
   buildCustomerReceiptPdf,
@@ -281,10 +282,10 @@ export const changeCustomerPassword = async (req, res) => {
       process.env.JWT_SECRET,
       { expiresIn: process.env.CUSTOMER_JWT_EXPIRES_IN || "8h" }
     );
+    setCustomerAuthCookie(res, token);
 
     return res.status(200).json({
       success: true,
-      token,
       message: "Password updated."
     });
   } catch (error) {

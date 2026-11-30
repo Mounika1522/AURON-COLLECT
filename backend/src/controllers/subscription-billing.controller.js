@@ -16,7 +16,6 @@ import { buildTokenizedCheckoutOptions } from "../services/subscription-auto-ren
 import {
   sendOrganizationSubscriptionReceiptEmail
 } from "../services/organization-subscription-receipt.service.js";
-import { markRenewalFailed } from "../services/subscription-auto-renewal.scheduler.js";
 import { atAsiaKolkataRenewalTime } from "../services/subscription-auto-renewal.service.js";
 
 const isOrganisationAdmin = (req, res) => {
@@ -593,7 +592,12 @@ export const createRazorpayWebhookHandler = ({
 
       if (eventType === "payment.failed") {
         const isRenewal = Boolean(payment.renewalSourceSubscriptionId);
-        if (!isRenewal) {
+        if (isRenewal) {
+          await tx.billingPayment.updateMany({
+            where: { id: payment.id, status: { in: ["CREATING", "CREATED"] } },
+            data: { status: "PROCESSING" }
+          });
+        } else {
           await tx.billingPayment.updateMany({
             where: { id: payment.id, status: { in: ["CREATING", "CREATED"] } },
             data: { status: "FAILED", errorCode: "PAYMENT_FAILED" }
@@ -603,10 +607,7 @@ export const createRazorpayWebhookHandler = ({
           where: { id: event.id },
           data: { status: "PROCESSED", processedAt: new Date() }
         });
-        return {
-          status: "PROCESSED",
-          failedRenewal: isRenewal ? payment : null
-        };
+        return { status: "PROCESSED" };
       }
 
       if (!isCapturedEvent) {
@@ -655,9 +656,6 @@ export const createRazorpayWebhookHandler = ({
       }
       return { status: capture.status, paymentId: payment.id };
     });
-    if (result.failedRenewal) {
-      await markRenewalFailed("organization", result.failedRenewal, new Date(), db);
-    }
     if (["PAID", "ALREADY_PAID"].includes(result.status)) {
       await sendReceipt(result.paymentId);
     }

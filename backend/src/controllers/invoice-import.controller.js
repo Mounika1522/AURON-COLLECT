@@ -1,4 +1,5 @@
 
+import { unlink } from "node:fs/promises";
 import XLSX from "xlsx";
 import prisma from "../config/prisma.js";
 import {
@@ -20,6 +21,20 @@ const requiredColumns = [
   "discount",
   "total"
 ];
+
+const cleanupInvoiceImportFile = async (file) => {
+  if (!file?.path) {
+    return;
+  }
+
+  try {
+    await unlink(file.path);
+  } catch (error) {
+    if (error.code !== "ENOENT") {
+      console.error("Invoice import file cleanup error:", error);
+    }
+  }
+};
 
 // VALIDATE AND PARSE DATE
 const parseDate = (value) => {
@@ -447,6 +462,8 @@ export const previewInvoiceImport = async (req, res) => {
       success: false,
       message: "Failed to preview invoice file"
     });
+  } finally {
+    await cleanupInvoiceImportFile(req.file);
   }
 };
 
@@ -557,5 +574,7 @@ export const confirmInvoiceImport = async (req, res) => {
       success: false,
       message: "Failed to import invoices"
     });
+  } finally {
+    await cleanupInvoiceImportFile(req.file);
   }
 };
