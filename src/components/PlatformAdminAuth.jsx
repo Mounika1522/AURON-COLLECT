@@ -7,9 +7,10 @@ import {
   verifyPlatformAdminMfaEnrollment,
 } from "../services/platform-admin-auth";
 import PlatformAdminDashboard from "./PlatformAdminDashboard";
+import PortalLoginBranding from "./PortalLoginBranding";
 
 const panelClass =
-  "w-full max-w-lg rounded-3xl border border-white/10 bg-[#111F33] p-6 shadow-2xl sm:p-9";
+  "portal-auth-form-card w-full max-w-lg rounded-3xl border border-white/10 bg-[#111F33] p-6 shadow-2xl sm:p-9";
 const inputClass =
   "mt-2 min-h-11 w-full rounded-xl border border-white/15 bg-[#0B1729] px-3 text-sm text-white outline-none transition focus:border-red-400";
 const buttonClass =
@@ -145,168 +146,162 @@ function PlatformAdminAuth() {
   }
 
   return (
-    <main className="grid min-h-screen place-items-center bg-[#0B1729] px-4 py-10 text-white">
-      <section className={panelClass}>
-        <header className="mb-7 flex items-center justify-between gap-4">
-          <div className="flex items-center gap-3">
-            <img
-              src="/auron-logo.png"
-              alt="Auron Collect logo"
-              className="h-11 w-11 object-contain"
-            />
-            <div>
-              <p className="text-sm font-black tracking-[0.12em]">AURON COLLECT</p>
-              <p className="mt-1 text-[11px] text-slate-400">Alpha Auron Platform Administration</p>
-            </div>
-          </div>
-          <a href="/" className="text-xs font-semibold text-slate-300 hover:text-white">
-            Website
-          </a>
-        </header>
+    <main className="portal-auth-screen platform-admin-auth flex min-h-screen flex-col px-4 py-5 text-white sm:px-8 sm:py-7">
+      <div className="portal-auth-topbar mx-auto flex w-full max-w-7xl justify-end">
+        <a href="/" className="text-xs font-semibold text-slate-300 transition hover:text-white">
+          Website
+        </a>
+      </div>
 
-        {stage === "checking" && (
-          <p role="status" className="text-sm text-slate-300">
-            Verifying platform administrator session…
-          </p>
-        )}
+      <div className="portal-auth-layout mx-auto grid w-full max-w-7xl flex-1 items-center gap-6 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,0.9fr)] lg:gap-10 xl:gap-16">
+        <PortalLoginBranding portal="platform-admin" />
+        <div className="portal-auth-form-column w-full">
+          <section className={panelClass}>
+            {stage === "checking" && (
+              <p role="status" className="text-sm text-slate-300">
+                Verifying platform administrator session…
+              </p>
+            )}
 
-        {stage === "login" && (
-          <>
-            <h1 className="text-2xl font-black">Platform Admin Login</h1>
-            <p className="mt-2 text-sm leading-6 text-slate-300">
-              This sign-in is separate from Business and Customer Portal accounts.
-            </p>
-            <form onSubmit={submitLogin} className="mt-6 space-y-4">
-              <label className="block text-sm font-semibold">
-                Company email
-                <input
-                  autoComplete="username"
-                  className={inputClass}
-                  type="email"
-                  required
-                  value={email}
-                  onChange={(event) => setEmail(event.target.value)}
+            {stage === "login" && (
+              <>
+                <h1 className="text-2xl font-black">Platform Admin Login</h1>
+                <p className="mt-2 text-sm leading-6 text-slate-300">
+                  This sign-in is separate from Business and Customer Portal accounts.
+                </p>
+                <form onSubmit={submitLogin} className="mt-6 space-y-4">
+                  <label className="block text-sm font-semibold">
+                    Company email
+                    <input
+                      autoComplete="username"
+                      className={inputClass}
+                      type="email"
+                      required
+                      value={email}
+                      onChange={(event) => setEmail(event.target.value)}
+                    />
+                  </label>
+                  <label className="block text-sm font-semibold">
+                    Password
+                    <input
+                      autoComplete="current-password"
+                      className={inputClass}
+                      type="password"
+                      required
+                      value={password}
+                      onChange={(event) => setPassword(event.target.value)}
+                    />
+                  </label>
+                  <div>
+                    <label className="block text-sm font-semibold">
+                      {verificationMethod === "totp" ? "Authenticator code" : "Recovery code"}
+                      <input
+                        autoComplete="one-time-code"
+                        className={inputClass}
+                        inputMode={verificationMethod === "totp" ? "numeric" : "text"}
+                        value={verificationCode}
+                        onChange={(event) => setVerificationCode(event.target.value)}
+                      />
+                    </label>
+                    <button
+                      type="button"
+                      className="mt-2 text-xs font-semibold text-slate-300 underline underline-offset-4 hover:text-white"
+                      onClick={() => {
+                        setVerificationMethod((method) =>
+                          method === "totp" ? "recovery" : "totp",
+                        );
+                        setVerificationCode("");
+                      }}
+                    >
+                      Use {verificationMethod === "totp" ? "a recovery code" : "an authenticator code"}
+                    </button>
+                  </div>
+                  {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+                  <button type="submit" className={`${buttonClass} w-full`} disabled={isBusy}>
+                    {isBusy ? "Signing in…" : "Sign in"}
+                  </button>
+                </form>
+              </>
+            )}
+
+            {stage === "mfa-setup" && (
+              <>
+                <h1 className="text-2xl font-black">Set up multi-factor authentication</h1>
+                <p className="mt-3 text-sm leading-6 text-slate-300">
+                  A platform session is not issued until authenticator setup is verified.
+                  Continue with a company-approved authenticator app.
+                </p>
+                {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
+                <button type="button" className={`${buttonClass} mt-6 w-full`} onClick={startEnrollment} disabled={isBusy}>
+                  {isBusy ? "Preparing setup…" : "Set up authenticator"}
+                </button>
+              </>
+            )}
+
+            {stage === "mfa-verify" && enrollment && (
+              <>
+                <h1 className="text-2xl font-black">Verify your authenticator</h1>
+                <p className="mt-3 text-sm leading-6 text-slate-300">
+                  Scan this QR code, then enter the current six-digit code. The setup key is shown only during enrollment.
+                </p>
+                <img
+                  src={enrollment.qrCodeDataUrl}
+                  alt="Authenticator setup QR code"
+                  className="mx-auto mt-5 h-56 w-56 rounded-xl bg-white p-2"
                 />
-              </label>
-              <label className="block text-sm font-semibold">
-                Password
-                <input
-                  autoComplete="current-password"
-                  className={inputClass}
-                  type="password"
-                  required
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                />
-              </label>
-              <div>
-                <label className="block text-sm font-semibold">
-                  {verificationMethod === "totp" ? "Authenticator code" : "Recovery code"}
-                  <input
-                    autoComplete="one-time-code"
-                    className={inputClass}
-                    inputMode={verificationMethod === "totp" ? "numeric" : "text"}
-                    value={verificationCode}
-                    onChange={(event) => setVerificationCode(event.target.value)}
-                  />
-                </label>
+                <p className="mt-4 break-all rounded-lg bg-[#0B1729] p-3 text-center font-mono text-xs text-slate-200">
+                  {enrollment.manualEntryKey}
+                </p>
+                <form onSubmit={verifyEnrollment} className="mt-5 space-y-4">
+                  <label className="block text-sm font-semibold">
+                    Six-digit code
+                    <input
+                      autoComplete="one-time-code"
+                      className={inputClass}
+                      inputMode="numeric"
+                      pattern="[0-9]{6}"
+                      required
+                      value={verificationCode}
+                      onChange={(event) => setVerificationCode(event.target.value)}
+                    />
+                  </label>
+                  {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
+                  <button type="submit" className={`${buttonClass} w-full`} disabled={isBusy}>
+                    {isBusy ? "Verifying…" : "Verify and enable MFA"}
+                  </button>
+                </form>
+              </>
+            )}
+
+            {stage === "recovery-codes" && (
+              <>
+                <h1 className="text-2xl font-black">Save your recovery codes</h1>
+                <p className="mt-3 text-sm leading-6 text-slate-300">
+                  Each code works once. Store these securely; they will not be shown again.
+                </p>
+                <ol className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-[#0B1729] p-4 font-mono text-xs">
+                  {recoveryCodes.map((code) => <li key={code}>{code}</li>)}
+                </ol>
+                <button type="button" className={`${buttonClass} mt-4 w-full`} onClick={copyRecoveryCodes}>
+                  Copy recovery codes
+                </button>
+                {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
                 <button
                   type="button"
-                  className="mt-2 text-xs font-semibold text-slate-300 underline underline-offset-4 hover:text-white"
+                  className="mt-4 w-full text-sm font-semibold text-slate-300 underline underline-offset-4 hover:text-white"
                   onClick={() => {
-                    setVerificationMethod((method) =>
-                      method === "totp" ? "recovery" : "totp",
-                    );
-                    setVerificationCode("");
+                    setRecoveryCodes([]);
+                    setStage("authenticated");
                   }}
                 >
-                  Use {verificationMethod === "totp" ? "a recovery code" : "an authenticator code"}
+                  I have saved these codes
                 </button>
-              </div>
-              {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-              <button type="submit" className={`${buttonClass} w-full`} disabled={isBusy}>
-                {isBusy ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
-          </>
-        )}
+              </>
+            )}
 
-        {stage === "mfa-setup" && (
-          <>
-            <h1 className="text-2xl font-black">Set up multi-factor authentication</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-300">
-              A platform session is not issued until authenticator setup is verified.
-              Continue with a company-approved authenticator app.
-            </p>
-            {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
-            <button type="button" className={`${buttonClass} mt-6 w-full`} onClick={startEnrollment} disabled={isBusy}>
-              {isBusy ? "Preparing setup…" : "Set up authenticator"}
-            </button>
-          </>
-        )}
-
-        {stage === "mfa-verify" && enrollment && (
-          <>
-            <h1 className="text-2xl font-black">Verify your authenticator</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-300">
-              Scan this QR code, then enter the current six-digit code. The setup key is shown only during enrollment.
-            </p>
-            <img
-              src={enrollment.qrCodeDataUrl}
-              alt="Authenticator setup QR code"
-              className="mx-auto mt-5 h-56 w-56 rounded-xl bg-white p-2"
-            />
-            <p className="mt-4 break-all rounded-lg bg-[#0B1729] p-3 text-center font-mono text-xs text-slate-200">
-              {enrollment.manualEntryKey}
-            </p>
-            <form onSubmit={verifyEnrollment} className="mt-5 space-y-4">
-              <label className="block text-sm font-semibold">
-                Six-digit code
-                <input
-                  autoComplete="one-time-code"
-                  className={inputClass}
-                  inputMode="numeric"
-                  pattern="[0-9]{6}"
-                  required
-                  value={verificationCode}
-                  onChange={(event) => setVerificationCode(event.target.value)}
-                />
-              </label>
-              {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-              <button type="submit" className={`${buttonClass} w-full`} disabled={isBusy}>
-                {isBusy ? "Verifying…" : "Verify and enable MFA"}
-              </button>
-            </form>
-          </>
-        )}
-
-        {stage === "recovery-codes" && (
-          <>
-            <h1 className="text-2xl font-black">Save your recovery codes</h1>
-            <p className="mt-3 text-sm leading-6 text-slate-300">
-              Each code works once. Store these securely; they will not be shown again.
-            </p>
-            <ol className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-[#0B1729] p-4 font-mono text-xs">
-              {recoveryCodes.map((code) => <li key={code}>{code}</li>)}
-            </ol>
-            <button type="button" className={`${buttonClass} mt-4 w-full`} onClick={copyRecoveryCodes}>
-              Copy recovery codes
-            </button>
-            {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}
-            <button
-              type="button"
-              className="mt-4 w-full text-sm font-semibold text-slate-300 underline underline-offset-4 hover:text-white"
-              onClick={() => {
-                setRecoveryCodes([]);
-                setStage("authenticated");
-              }}
-            >
-              I have saved these codes
-            </button>
-          </>
-        )}
-
-      </section>
+          </section>
+        </div>
+      </div>
     </main>
   );
 }

@@ -620,6 +620,204 @@ button:disabled {
   backdrop-filter: blur(18px);
 }
 
+.portal-auth-screen {
+  overflow-x: hidden;
+  background-color: #0b1220;
+  background-image:
+    radial-gradient(ellipse at 12% 10%, rgba(229, 9, 20, 0.14), transparent 34%),
+    radial-gradient(ellipse at 88% 82%, rgba(38, 91, 150, 0.17), transparent 38%),
+    linear-gradient(135deg, #0b1220, #101b2c 58%, #0b1729);
+}
+
+.portal-auth-screen[data-theme="light"] {
+  background-color: #f4f7fb;
+  background-image:
+    radial-gradient(ellipse at 12% 10%, rgba(229, 9, 20, 0.09), transparent 34%),
+    radial-gradient(ellipse at 88% 82%, rgba(38, 91, 150, 0.08), transparent 38%),
+    linear-gradient(135deg, #f8fafc, #edf2f8);
+}
+
+.portal-auth-topbar {
+  position: relative;
+  z-index: 2;
+  min-height: 2.75rem;
+}
+
+.portal-auth-layout {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.portal-auth-form-column {
+  min-width: 0;
+}
+
+.portal-auth-form-card {
+  min-width: 0;
+  border-color: rgba(148, 163, 184, 0.2);
+  border-radius: 1.75rem;
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.32);
+  backdrop-filter: blur(18px);
+}
+
+.portal-auth-branding {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 33rem;
+  overflow: hidden;
+  isolation: isolate;
+  align-items: stretch;
+  border: 1px solid rgba(148, 163, 184, 0.2);
+  border-radius: 2rem;
+  padding: clamp(1.75rem, 3.6vw, 3.5rem);
+  background:
+    radial-gradient(ellipse at 18% 14%, rgba(229, 9, 20, 0.18), transparent 42%),
+    linear-gradient(145deg, rgba(18, 37, 61, 0.97), rgba(7, 18, 33, 0.98));
+  box-shadow: 0 30px 90px rgba(0, 0, 0, 0.22);
+}
+
+.portal-auth-branding__content {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.portal-auth-branding__watermark,
+.portal-auth-branding__light,
+.portal-auth-branding__network,
+.portal-auth-branding__particles {
+  position: absolute;
+  pointer-events: none;
+}
+
+.portal-auth-branding__watermark {
+  z-index: 0;
+  right: -9%;
+  bottom: -13%;
+  width: min(76%, 34rem);
+  height: auto;
+  aspect-ratio: 1;
+  object-fit: contain;
+  opacity: 0.055;
+}
+
+.portal-auth-branding__light {
+  z-index: 0;
+  top: 4%;
+  right: 3%;
+  width: min(48vw, 30rem);
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(229, 9, 20, 0.28), rgba(229, 9, 20, 0.06) 40%, transparent 72%);
+  filter: blur(22px);
+  animation: portal-auth-light-drift 9s ease-in-out infinite alternate;
+}
+
+.portal-auth-branding__network,
+.portal-auth-branding__particles {
+  z-index: 1;
+  inset: 0;
+}
+
+.portal-auth-branding__network {
+  opacity: 0.16;
+  background-image:
+    radial-gradient(circle at 15% 23%, rgba(255, 255, 255, 0.8) 0 1px, transparent 2px),
+    radial-gradient(circle at 45% 68%, rgba(255, 255, 255, 0.7) 0 1px, transparent 2px),
+    radial-gradient(circle at 82% 35%, rgba(255, 255, 255, 0.65) 0 1px, transparent 2px),
+    linear-gradient(32deg, transparent 49.85%, rgba(255, 255, 255, 0.2) 50%, transparent 50.15%),
+    linear-gradient(145deg, transparent 49.85%, rgba(255, 255, 255, 0.15) 50%, transparent 50.15%);
+  animation: portal-auth-network-drift 24s ease-in-out infinite alternate;
+}
+
+.portal-auth-branding__particles {
+  opacity: 0.35;
+  background-image:
+    radial-gradient(circle at 24% 54%, rgba(255, 255, 255, 0.85) 0 1px, transparent 2px),
+    radial-gradient(circle at 68% 17%, rgba(255, 255, 255, 0.7) 0 1px, transparent 2px),
+    radial-gradient(circle at 91% 76%, rgba(255, 255, 255, 0.75) 0 1px, transparent 2px);
+  animation: portal-auth-particles-float 15s ease-in-out infinite alternate;
+}
+
+@keyframes portal-auth-light-drift {
+  from {
+    opacity: 0.65;
+    transform: translate3d(0, -2%, 0) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(-2%, 2%, 0) scale(1.04);
+  }
+}
+
+@keyframes portal-auth-network-drift {
+  from {
+    transform: translate3d(-0.4%, 0.3%, 0);
+  }
+  to {
+    transform: translate3d(0.4%, -0.3%, 0);
+  }
+}
+
+@keyframes portal-auth-particles-float {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(0, -7px, 0);
+  }
+}
+
+@media (min-width: 768px) and (max-width: 1023px) {
+  .portal-auth-layout {
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: 1rem;
+  }
+
+  .portal-auth-branding {
+    min-height: 31rem;
+    padding: 1.75rem;
+  }
+
+  .portal-auth-branding__watermark {
+    width: 90%;
+    right: -18%;
+  }
+}
+
+@media (min-width: 1024px) {
+  .portal-auth-layout {
+    grid-template-columns: minmax(0, 1.05fr) minmax(25rem, 0.95fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .portal-auth-branding {
+    min-height: 0;
+    border-radius: 1.5rem;
+    padding: 1.25rem;
+  }
+
+  .portal-auth-branding__watermark {
+    right: -4rem;
+    bottom: -5rem;
+    width: 15rem;
+    opacity: 0.04;
+  }
+
+  .portal-auth-branding__light {
+    top: -4rem;
+    right: -5rem;
+    width: 16rem;
+  }
+}
+
 .app-profile-dialog {
   animation: cardEnter 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
 }

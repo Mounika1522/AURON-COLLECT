@@ -27,6 +27,12 @@ test("public landing preserves its branding, plans, sections, and destinations",
 
   assert.match(markup, /<h1[^>]*>AURON COLLECT<\/h1>/);
   assert.match(markup, /Track Every Invoice\. Follow Up Smarter\. Collect Faster\./);
+  assert.match(markup, /landing-hero__watermark/);
+  assert.match(markup, /landing-watermark--product/);
+  assert.match(markup, /data-landing-reveal/);
+  assert.match(markup, /aria-label="Open navigation"/);
+  assert.match(markup, /xl:hidden/);
+  assert.match(markup, /xl:flex/);
   assert.match(markup, /Starter/);
   assert.match(markup, /₹999/);
   assert.match(markup, /Growth/);

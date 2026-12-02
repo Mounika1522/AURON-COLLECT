@@ -36,6 +36,7 @@ import StaffPasswordRecovery from './components/StaffPasswordRecovery';
 import AIAssistant from './components/AIAssistant';
 import DataTableTools from './components/DataTableTools';
 import PublicLandingPage from './components/PublicLandingPage';
+import PortalLoginBranding from './components/PortalLoginBranding';
 import {
   LayoutDashboard, Users, FileText, Upload, Receipt, Clock,
   ShieldAlert, CheckSquare, Handshake, AlertTriangle, MessageSquare,
@@ -3322,23 +3323,10 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
   if (portalMode === 'auth') {
     return (
       <div
-        className={`app-auth-screen min-h-screen flex flex-col justify-between p-4 sm:p-8 ${bgCanvas}`}
+        className={`app-auth-screen portal-auth-screen min-h-screen flex flex-col justify-between p-4 sm:p-8 ${bgCanvas}`}
         data-theme={darkMode ? 'dark' : 'light'}
       >
-        {/* Top Bar */}
-        <div className="max-w-5xl w-full mx-auto flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <img
-  src="/auron-logo.png"
-  alt="Auron Collect Logo"
-  className="w-12 h-12 object-contain"
-/>
-            <div>
-              <span className="font-extrabold tracking-wider text-base block leading-none">AURON COLLECT</span>
-              <span className={`text-[11px] ${textMuted}`}>by Alpha Auron Private Limited</span>
-            </div>
-          </div>
-
+        <div className="portal-auth-topbar max-w-7xl w-full mx-auto flex items-center justify-end">
           <div className="flex items-center gap-3">
             <a href="/" className={`text-xs font-semibold transition hover:text-[#E50914] ${textMuted}`}>
               Back to website
@@ -3351,8 +3339,10 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
           </div>
         </div>
 
-        {/* Center Auth Card */}
-        <div className={`app-auth-card max-w-lg w-full mx-auto my-8 rounded-2xl border p-6 sm:p-8 ${bgCard} motion-enter`}>
+        <div className={`portal-auth-layout mx-auto grid w-full max-w-7xl flex-1 items-center gap-6 py-4 lg:grid-cols-[minmax(0,1fr)_minmax(24rem,0.9fr)] lg:gap-10 xl:gap-16`}>
+          <PortalLoginBranding portal={authTab === 'customer' ? 'customer' : 'business'} />
+          <div className="portal-auth-form-column w-full">
+          <div className={`app-auth-card portal-auth-form-card max-w-lg w-full mx-auto my-4 rounded-2xl border p-6 sm:p-8 ${bgCard} motion-enter`}>
         <>
     <div className="mb-6">
          <span className="inline-block px-2.5 py-1 rounded-md bg-[#E50914]/15 text-[#E50914] text-xs font-bold mb-2">
@@ -3570,6 +3560,8 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
           )}
           </div>
           </>
+          </div>
+          </div>
         </div>
         <AnimatedOverlay
           open={showForgotModal}
@@ -3586,7 +3578,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
           />
         </AnimatedOverlay>
 
-        <footer className={`text-center text-[11px] ${textMuted}`}>
+        <footer className={`portal-auth-footer text-center text-[11px] ${textMuted}`}>
           © {new Date().getFullYear()} Alpha Auron Private Limited
         </footer>
       </div>
