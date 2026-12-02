@@ -1,4 +1,4 @@
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   ArrowDown,
   ArrowRight,
@@ -83,11 +83,40 @@ const currentYear = new Date().getFullYear();
 
 export default function PublicLandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const landingPageRef = useRef(null);
 
   const closeMenu = () => setMobileMenuOpen(false);
 
+  useEffect(() => {
+    const landingPage = landingPageRef.current;
+    if (
+      !landingPage ||
+      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      !("IntersectionObserver" in window)
+    ) {
+      return undefined;
+    }
+
+    const revealTargets = landingPage.querySelectorAll("[data-landing-reveal]");
+    if (!revealTargets.length) return undefined;
+
+    const observer = new IntersectionObserver((entries, currentObserver) => {
+      entries.forEach((entry) => {
+        if (entry.isIntersecting) {
+          entry.target.classList.add("is-visible");
+          currentObserver.unobserve(entry.target);
+        }
+      });
+    }, { threshold: 0.12, rootMargin: "0px 0px -24px 0px" });
+
+    landingPage.classList.add("landing-reveal-enabled");
+    revealTargets.forEach((target) => observer.observe(target));
+
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div className="min-h-screen bg-white text-slate-900">
+    <div ref={landingPageRef} className="landing-page min-h-screen bg-white text-slate-900">
       <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <a href="/" className="flex shrink-0 items-center gap-3" aria-label="AURON COLLECT home">
@@ -205,9 +234,18 @@ export default function PublicLandingPage() {
       </header>
 
       <main>
-        <section className="relative isolate overflow-hidden bg-[#0B1729]">
-          <div className="absolute inset-0 -z-10 bg-[radial-gradient(ellipse_at_78%_15%,rgba(229,9,20,0.22),transparent_38%),linear-gradient(120deg,#0B1729_0%,#102038_60%,#142741_100%)]" />
-          <div className="mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:px-8 lg:py-28">
+        <section className="landing-hero relative isolate overflow-hidden bg-[#0B1729]">
+          <div className="landing-hero__gradient absolute inset-0 -z-10" aria-hidden="true" />
+          <span className="landing-hero__glow" aria-hidden="true" />
+          <span className="landing-hero__network" aria-hidden="true" />
+          <span className="landing-hero__particles" aria-hidden="true" />
+          <img
+            src="/auron-logo.png"
+            alt=""
+            aria-hidden="true"
+            className="landing-hero__watermark"
+          />
+          <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:px-8 lg:py-28">
             <div className="page-enter max-w-2xl">
               <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold tracking-wide text-slate-200">
                 <span className="h-2 w-2 rounded-full bg-[#E50914]" />
@@ -216,9 +254,12 @@ export default function PublicLandingPage() {
               <p className="mb-3 text-sm font-bold uppercase tracking-[0.18em] text-red-300">
                 AURON COLLECT by Alpha Auron
               </p>
-              <h1 className="max-w-3xl text-4xl font-black leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-6xl">
-                Track Every Invoice. Follow Up Smarter. Collect Faster.
+              <h1 className="max-w-3xl text-4xl font-black leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-7xl">
+                AURON COLLECT
               </h1>
+              <p className="mt-4 max-w-3xl text-xl font-bold leading-tight tracking-tight text-white sm:text-2xl lg:text-3xl">
+                Track Every Invoice. Follow Up Smarter. Collect Faster.
+              </p>
               <p className="mt-6 max-w-xl text-base leading-7 text-slate-300 sm:text-lg sm:leading-8">
                 Bring invoices, follow-ups, payments, and collection reporting into one focused workspace for your business team.
               </p>
@@ -299,9 +340,9 @@ export default function PublicLandingPage() {
           </a>
         </section>
 
-        <section id="product" className="scroll-mt-24 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+        <section id="product" className="landing-watermark landing-watermark--product scroll-mt-24 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="mx-auto max-w-7xl">
-            <div className="mx-auto max-w-3xl text-center">
+            <div className="mx-auto max-w-3xl text-center" data-landing-reveal>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#E50914]">A focused business workspace</p>
               <h2 className="mt-3 text-3xl font-black tracking-tight text-[#102038] sm:text-4xl">
                 Keep every collection action moving forward.
@@ -310,14 +351,14 @@ export default function PublicLandingPage() {
                 AURON COLLECT helps teams see what is due, coordinate follow-ups, and understand collection activity without losing the customer and invoice context.
               </p>
             </div>
-            <div className="mt-11 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+            <div className="mt-11 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-landing-reveal>
               {features.map(({ icon: Icon, title, description }, index) => (
                 <article
                   key={title}
-                  className="card-animate rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                  className="landing-feature-card card-animate rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
                   style={{ animationDelay: `${index * 45}ms` }}
                 >
-                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#E50914]/10 text-[#E50914]">
+                  <span className="landing-feature-icon grid h-11 w-11 place-items-center rounded-xl bg-[#E50914]/10 text-[#E50914]">
                     <Icon className="h-5 w-5" />
                   </span>
                   <h3 className="mt-5 text-base font-extrabold text-[#102038]">{title}</h3>
@@ -328,9 +369,9 @@ export default function PublicLandingPage() {
           </div>
         </section>
 
-        <section className="border-y border-slate-200 bg-slate-50 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+        <section className="landing-watermark landing-watermark--workflow border-y border-slate-200 bg-slate-50 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="mx-auto grid max-w-7xl gap-10 lg:grid-cols-[0.85fr_1.15fr] lg:items-center">
-            <div>
+            <div data-landing-reveal>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#E50914]">Designed around the work</p>
               <h2 className="mt-3 text-3xl font-black tracking-tight text-[#102038] sm:text-4xl">
                 A simple path from receivable to resolution.
@@ -345,7 +386,7 @@ export default function PublicLandingPage() {
                 Get started with your business <ArrowRight className="h-4 w-4" />
               </a>
             </div>
-            <div id="workflow" className="scroll-mt-24 space-y-3">
+            <div id="workflow" className="scroll-mt-24 space-y-3" data-landing-reveal>
               {workflowSteps.map(({ number, title, description }) => (
                 <article key={number} className="flex gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:gap-5 sm:p-6">
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#102038] text-sm font-black text-white">
@@ -361,9 +402,9 @@ export default function PublicLandingPage() {
           </div>
         </section>
 
-        <section id="pricing" className="scroll-mt-24 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+        <section id="pricing" className="landing-watermark landing-watermark--pricing scroll-mt-24 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
           <div className="mx-auto max-w-7xl">
-            <div className="mx-auto max-w-2xl text-center">
+            <div className="mx-auto max-w-2xl text-center" data-landing-reveal>
               <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#E50914]">Plans and pricing</p>
               <h2 className="mt-3 text-3xl font-black tracking-tight text-[#102038] sm:text-4xl">
                 Clear plans for your collections operation.
@@ -372,11 +413,11 @@ export default function PublicLandingPage() {
                 Choose from the official AURON COLLECT plans. Enterprise pricing is tailored through Contact Sales.
               </p>
             </div>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-landing-reveal>
               {plans.map(({ name, price, description }, index) => (
                 <article
                   key={name}
-                  className={`relative flex min-h-56 flex-col rounded-2xl border p-6 ${
+                  className={`landing-pricing-card relative flex min-h-56 flex-col rounded-2xl border p-6 ${
                     index === 1
                       ? "border-[#E50914] bg-[#102038] text-white shadow-xl shadow-slate-900/10"
                       : "border-slate-200 bg-white text-[#102038] shadow-sm"
@@ -410,8 +451,8 @@ export default function PublicLandingPage() {
         </section>
 
         <section id="contact" className="scroll-mt-24 px-4 pb-16 sm:px-6 sm:pb-20 lg:px-8">
-          <div className="mx-auto max-w-7xl overflow-hidden rounded-3xl bg-[#102038] px-6 py-10 text-white sm:px-10 sm:py-12 lg:px-14">
-            <div className="grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
+          <div className="landing-contact-card mx-auto max-w-7xl overflow-hidden rounded-3xl bg-[#102038] px-6 py-10 text-white sm:px-10 sm:py-12 lg:px-14" data-landing-reveal>
+            <div className="relative z-10 grid gap-8 lg:grid-cols-[1fr_auto] lg:items-center">
               <div className="max-w-2xl">
                 <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-red-300">Enterprise · Contact Sales</p>
                 <h2 className="mt-3 text-3xl font-black tracking-tight sm:text-4xl">
@@ -434,7 +475,7 @@ export default function PublicLandingPage() {
         </section>
       </main>
 
-      <footer className="border-t border-slate-200 bg-slate-50 px-4 py-9 sm:px-6 lg:px-8">
+      <footer className="landing-footer border-t border-slate-200 bg-slate-50 px-4 py-9 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
           <a href="/" className="flex items-center gap-3" aria-label="AURON COLLECT home">
             <img src="/auron-logo.png" alt="" className="h-9 w-9 object-contain" />
