@@ -10,6 +10,9 @@ datasource db {
 model Organisation {
   id                                String                             @id @default(uuid())
   name                              String
+  status                            String                             @default("ACTIVE")
+  suspendedAt                       DateTime?
+  suspensionReason                  String?                            @db.VarChar(500)
   createdAt                         DateTime                           @default(now())
   updatedAt                         DateTime                           @updatedAt
   adminNotificationReads            AdminNotificationRead[]
@@ -40,6 +43,39 @@ model Organisation {
   tasks                             Task[]
   taskHistories                     TaskHistory[]
   users                             User[]
+  settings                          OrganisationSettings?
+
+  @@index([status, createdAt])
+  @@index([createdAt])
+}
+
+model OrganisationSettings {
+  id                 String       @id @default(uuid())
+  organisationId     String       @unique
+  legalName          String?
+  gstin              String?
+  taxDetails         String?
+  businessEmail      String?
+  businessPhone      String?
+  website            String?
+  registeredAddress  String?
+  businessAddress    String?
+  currency           String       @default("INR (₹)")
+  fiscalYear         String?
+  paymentTerms       String?
+  escalationEnabled  Boolean      @default(true)
+  escalationDays     Int        @default(15)
+  primaryColor       String       @default("#E50914")
+  secondaryColor     String       @default("#94A3B8")
+  sidebarColor       String       @default("#102038")
+  themeMode          String       @default("dark")
+  logoStorageKey     String?
+  setupComplete      Boolean      @default(false)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @updatedAt
+  organisation       Organisation @relation(fields: [organisationId], references: [id], onDelete: Cascade)
+
+  @@index([gstin])
 }
 
 model User {
@@ -57,6 +93,75 @@ model User {
   passwordResetToken     StaffPasswordResetToken?
 
   @@unique([email, organisationId])
+}
+
+model PlatformAdmin {
+  id                    String                     @id @default(uuid())
+  email                 String                     @unique
+  passwordHash          String
+  isActive              Boolean                    @default(true)
+  mfaEnabled            Boolean                    @default(false)
+  mfaSecretEncrypted    String?
+  mfaLastTotpCounter    BigInt?
+  sessionVersion        Int                        @default(0)
+  failedLoginAttempts   Int                        @default(0)
+  lockedUntil           DateTime?
+  role                  String                     @default("PLATFORM_ADMIN")
+  permissions           Json                       @default("[]")
+  createdAt             DateTime                   @default(now())
+  updatedAt             DateTime                   @updatedAt
+  sessions              PlatformAdminSession[]
+  recoveryCodes         PlatformAdminRecoveryCode[]
+  auditLogs             PlatformAuditLog[]
+
+  @@index([isActive])
+  @@index([lockedUntil])
+}
+
+model PlatformAdminSession {
+  id                         String        @id @default(uuid())
+  platformAdminId            String
+  sessionIdentifierHash      String        @unique
+  purpose                    String        @default("AUTHENTICATED")
+  pendingMfaSecretEncrypted  String?
+  mfaAttempts                Int           @default(0)
+  mfaVerifiedAt              DateTime?
+  createdAt                  DateTime      @default(now())
+  expiresAt                  DateTime
+  lastActivityAt             DateTime      @default(now())
+  revokedAt                  DateTime?
+  platformAdmin              PlatformAdmin @relation(fields: [platformAdminId], references: [id], onDelete: Cascade)
+
+  @@index([platformAdminId, expiresAt])
+  @@index([expiresAt])
+  @@index([platformAdminId, revokedAt, expiresAt])
+}
+
+model PlatformAdminRecoveryCode {
+  id              String        @id @default(uuid())
+  platformAdminId String
+  codeHash        String        @unique
+  createdAt       DateTime      @default(now())
+  usedAt          DateTime?
+  platformAdmin   PlatformAdmin @relation(fields: [platformAdminId], references: [id], onDelete: Cascade)
+
+  @@index([platformAdminId, usedAt])
+}
+
+model PlatformAuditLog {
+  id              String        @id @default(uuid())
+  platformAdminId String
+  action          String
+  entityType      String
+  entityId        String?
+  metadata        Json?
+  createdAt       DateTime      @default(now())
+  platformAdmin   PlatformAdmin @relation(fields: [platformAdminId], references: [id], onDelete: Restrict)
+
+  @@index([platformAdminId, createdAt])
+  @@index([createdAt])
+  @@index([entityType, entityId])
+  @@index([action, createdAt])
 }
 
 model StaffPasswordResetToken {

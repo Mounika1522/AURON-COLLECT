@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import bcrypt from "bcryptjs";
 import test from "node:test";
 import prisma from "../config/prisma.js";
-import { login } from "./auth.controller.js";
+import { login, register } from "./auth.controller.js";
 
 const createResponse = () => ({
   statusCode: null,
@@ -40,6 +40,7 @@ test("staff login validates fields and rejects bad or inactive accounts without 
       organisationId: "org-test",
       sessionVersion: 0,
       isActive: true,
+      organisation: { status: "ACTIVE" },
     }],
     ["inactive@example.com", {
       id: "staff-inactive",
@@ -50,6 +51,18 @@ test("staff login validates fields and rejects bad or inactive accounts without 
       organisationId: "org-test",
       sessionVersion: 0,
       isActive: false,
+      organisation: { status: "ACTIVE" },
+    }],
+    ["suspended@example.com", {
+      id: "staff-suspended",
+      name: "Suspended Staff",
+      email: "suspended@example.com",
+      password: passwordHash,
+      role: "ADMIN",
+      organisationId: "org-suspended",
+      sessionVersion: 0,
+      isActive: true,
+      organisation: { status: "SUSPENDED" },
     }],
   ]);
   const originalFindFirst = prisma.user.findFirst;
@@ -86,10 +99,19 @@ test("staff login validates fields and rejects bad or inactive accounts without 
       assert.deepEqual(response.clearedCookies, []);
     }
 
+    const suspendedLogin = await invokeLogin({
+      email: "suspended@example.com",
+      password,
+    });
+    assert.equal(suspendedLogin.statusCode, 403);
+    assert.equal(suspendedLogin.body.code, "ORGANISATION_SUSPENDED");
+    assert.deepEqual(suspendedLogin.cookies, []);
+
     const successfulLogin = await invokeLogin({
       email: "active@example.com",
       password,
     });
+
     assert.equal(successfulLogin.statusCode, 200);
     assert.equal(successfulLogin.body.user.id, "staff-active");
     assert.equal(successfulLogin.cookies.length, 1);
@@ -97,6 +119,52 @@ test("staff login validates fields and rejects bad or inactive accounts without 
     assert.equal(Object.hasOwn(successfulLogin.body, "token"), false);
   } finally {
     prisma.user.findFirst = originalFindFirst;
+    if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalJwtSecret;
+  }
+});
+
+test("public business registration cannot assign a platform administrator role", async () => {
+  const originalFindFirst = prisma.user.findFirst;
+  const originalTransaction = prisma.$transaction;
+  const originalJwtSecret = process.env.JWT_SECRET;
+  let createdUser;
+  const organisation = { id: "registration-org", name: "Registration Org" };
+  prisma.user.findFirst = async () => null;
+  prisma.$transaction = async (callback) => callback({
+    organisation: {
+      create: async () => organisation,
+    },
+    organisationSettings: {
+      create: async () => ({ id: "settings-id" }),
+    },
+    user: {
+      create: async ({ data }) => {
+        createdUser = { id: "registered-user", ...data, sessionVersion: 0 };
+        return createdUser;
+      },
+    },
+  });
+  process.env.JWT_SECRET = "staff-registration-test-secret-with-enough-bytes";
+
+  const response = createResponse();
+  try {
+    await register({
+      body: {
+        name: "Business Admin",
+        email: "business-admin@example.com",
+        password: "Business-Password-58!",
+        organisationName: "Registration Org",
+        role: "SUPER_ADMIN",
+        organisationId: "attacker-controlled-org",
+      },
+    }, response);
+    assert.equal(response.statusCode, 201);
+    assert.equal(createdUser.role, "ADMIN");
+    assert.equal(createdUser.organisationId, organisation.id);
+  } finally {
+    prisma.user.findFirst = originalFindFirst;
+    prisma.$transaction = originalTransaction;
     if (originalJwtSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = originalJwtSecret;
   }

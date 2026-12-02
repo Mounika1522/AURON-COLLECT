@@ -24,27 +24,26 @@ test("organization subscription endpoints reject anonymous and staff-session req
       sessionVersion: 0
     }, jwtSecret);
     for (const token of [null, staffToken]) {
-      const response = await fetch(
+      const authHeaders = token ? { Authorization: `Bearer ${token}` } : {};
+      const subscriptionResponse = await fetch(
         `${baseUrl}/api/customer-portal/organization-subscription`,
+        { headers: authHeaders }
+      );
+      assert.equal(subscriptionResponse.status, 401);
+
+      const checkoutResponse = await fetch(
+        `${baseUrl}/api/customer-portal/organization-subscription/orders`,
         {
-          headers: token ? { Authorization: `Bearer ${token}` } : {}
+          method: "POST",
+          headers: { "Content-Type": "application/json", ...authHeaders },
+          body: JSON.stringify({
+            organisationId: "attacker-selected-organisation",
+            planCode: "STARTER"
+          })
         }
       );
-      assert.equal(response.status, 401);
+      assert.equal(checkoutResponse.status, 401);
     }
-
-    const checkoutResponse = await fetch(
-      `${baseUrl}/api/customer-portal/organization-subscription/orders`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          organisationId: "attacker-selected-organisation",
-          planCode: "STARTER"
-        })
-      }
-    );
-    assert.equal(checkoutResponse.status, 401);
   } finally {
     await new Promise((resolve, reject) => {
       server.close((error) => error ? reject(error) : resolve());

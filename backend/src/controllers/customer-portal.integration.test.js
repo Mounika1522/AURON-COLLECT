@@ -374,6 +374,41 @@ test("customer portal registration, verification, isolation, password reset, and
       fetch(`${baseUrl}${path}`, {
         headers: { Cookie: authCookie }
       });
+    const organisationSubscriptionRequests = [
+      () => get("/api/customer-portal/organization-subscription"),
+      () => get(
+        "/api/customer-portal/organization-subscription/payments/not-a-real-payment/receipt.pdf"
+      ),
+      () => post("/api/customer-portal/organization-subscription/orders", {
+        organisationId: "attacker-selected-organisation",
+        planCode: "STARTER"
+      }, token),
+      () => post("/api/customer-portal/organization-subscription/orders/verify", {
+        paymentId: "not-a-real-payment",
+        razorpay_payment_id: "not-a-real-payment",
+        razorpay_order_id: "not-a-real-order",
+        razorpay_signature: "not-a-real-signature"
+      }, token),
+      () => post(
+        "/api/customer-portal/organization-subscription/not-a-real-subscription/enable-auto-renew",
+        {},
+        token
+      ),
+      () => post(
+        "/api/customer-portal/organization-subscription/not-a-real-subscription/disable-auto-renew",
+        {},
+        token
+      )
+    ];
+    for (const requestOrganizationBilling of organisationSubscriptionRequests) {
+      const response = await requestOrganizationBilling();
+      assert.equal(response.status, 403);
+      assert.deepEqual(await response.json(), {
+        success: false,
+        message: "Organisation subscription access is restricted to authorised organisation staff."
+      });
+    }
+
     const profile = await get("/api/customer-portal/profile");
     assert.equal(profile.status, 200);
     const profileData = await profile.json();

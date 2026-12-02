@@ -11,7 +11,6 @@ import {
 import CustomerPortalHeader from "./CustomerPortalHeader";
 import CustomerAuronAssistant from "./CustomerAuronAssistant";
 import DataTableTools from "./DataTableTools";
-import OrganizationSubscriptionPlans from "./OrganizationSubscriptionPlans";
 import { apiDownload, apiRequest } from "../services/api";
 
 const formatCurrency = (value, currency = "INR") => {
@@ -64,7 +63,6 @@ export default function CustomerPortal({
   user,
   onSessionExpired,
   onLogout,
-  onOrganizationContactSales,
   darkMode,
   setDarkMode,
   bgCanvas,
@@ -89,13 +87,6 @@ export default function CustomerPortal({
     invoices: [],
     receipts: []
   });
-  const [organizationSubscription, setOrganizationSubscription] = useState({
-    plans: [],
-    billingConfiguration: { available: false, mode: null },
-    currentSubscription: null,
-    scheduledSubscription: null,
-    payments: []
-  });
   const [billingCycle, setBillingCycle] = useState("MONTHLY");
   const [autoRenewForNextCheckout, setAutoRenewForNextCheckout] = useState(false);
   const [renewalPhone, setRenewalPhone] = useState("");
@@ -118,7 +109,7 @@ export default function CustomerPortal({
   );
 
   const fetchPortalData = useCallback(async () => {
-      const [dashboardResponse, invoiceResponse, receiptResponse, notificationResponse, profileResponse, subscriptionResponse, subscriptionBillingResponse, organizationSubscriptionResponse] =
+      const [dashboardResponse, invoiceResponse, receiptResponse, notificationResponse, profileResponse, subscriptionResponse, subscriptionBillingResponse] =
         await Promise.all([
           request("/api/customer-portal/dashboard"),
           request("/api/customer-portal/invoices"),
@@ -126,8 +117,7 @@ export default function CustomerPortal({
           request("/api/customer-portal/notifications"),
           request("/api/customer-portal/profile"),
           request("/api/customer-portal/subscriptions"),
-          request("/api/customer-portal/subscriptions/billing"),
-          request("/api/customer-portal/organization-subscription")
+          request("/api/customer-portal/subscriptions/billing")
         ]);
       return {
         dashboard: dashboardResponse.dashboard,
@@ -136,8 +126,7 @@ export default function CustomerPortal({
         notifications: notificationResponse.notifications || [],
         profile: profileResponse.profile,
         subscriptionData: subscriptionResponse,
-        subscriptionBilling: subscriptionBillingResponse,
-        organizationSubscription: organizationSubscriptionResponse
+        subscriptionBilling: subscriptionBillingResponse
       };
   }, [request]);
 
@@ -160,16 +149,6 @@ export default function CustomerPortal({
     setSubscriptionBilling({
       invoices: data.subscriptionBilling?.invoices || [],
       receipts: data.subscriptionBilling?.receipts || []
-    });
-    setOrganizationSubscription({
-      plans: data.organizationSubscription?.plans || [],
-      billingConfiguration: data.organizationSubscription?.billingConfiguration || {
-        available: false,
-        mode: null
-      },
-      currentSubscription: data.organizationSubscription?.currentSubscription || null,
-      scheduledSubscription: data.organizationSubscription?.scheduledSubscription || null,
-      payments: data.organizationSubscription?.payments || []
     });
   }, []);
 
@@ -274,33 +253,6 @@ export default function CustomerPortal({
     } catch (requestError) {
       if (requestError.status === 401) onSessionExpired();
       else setError(requestError.message || "The billing document could not be downloaded.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const downloadOrganizationSubscriptionReceipt = async (payment) => {
-    setBusy(true);
-    setError("");
-    try {
-      const download = await apiDownload(
-        `/api/customer-portal/organization-subscription/payments/${encodeURIComponent(payment.id)}/receipt.pdf`,
-        { includeResponse: true }
-      );
-      const url = URL.createObjectURL(download.blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filenameFromDisposition(download.headers) ||
-        `AURON-COLLECT-Subscription-Receipt-${String(
-          payment.invoice?.invoiceNumber || payment.id
-        ).replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "The subscription receipt could not be downloaded.");
     } finally {
       setBusy(false);
     }
@@ -437,106 +389,6 @@ export default function CustomerPortal({
     }
   };
 
-  const startOrganizationSubscriptionCheckout = async (plan) => {
-    const billingConfiguration = organizationSubscription.billingConfiguration;
-    if (!billingConfiguration?.available || billingConfiguration.mode !== "test") {
-      setError("Razorpay Test Mode checkout is unavailable. No payment has been initiated.");
-      return;
-    }
-
-    setBusy(true);
-    setError("");
-    setCheckoutStatus("");
-    try {
-      await loadRazorpayCheckout();
-      const order = await request("/api/customer-portal/organization-subscription/orders", {
-        method: "POST",
-        headers: { "Idempotency-Key": `portal-${window.crypto.randomUUID()}` },
-        body: JSON.stringify({
-          planCode: plan.code,
-          billingCycle: "MONTHLY",
-          autoRenew:
-            autoRenewForNextCheckout ||
-            Boolean(organizationSubscription.currentSubscription?.autoRenewRequested),
-          contact: renewalPhone
-        })
-      });
-      if (order.alreadyPaid) {
-        setCheckoutStatus("This organization subscription payment is already confirmed.");
-        await refreshPortalData();
-        setBusy(false);
-        return;
-      }
-
-      const checkout = new window.Razorpay({
-        key: order.keyId,
-        order_id: order.orderId,
-        ...(order.autoRenewRequested
-          ? { customer_id: order.customerId, recurring: true, method: "card" }
-          : {}),
-        amount: order.amount,
-        currency: order.currency,
-        name: "Auron Collect",
-        description: `${order.planName} monthly organization subscription`,
-        prefill: {
-          name: user?.fullName || "",
-          email: user?.email || ""
-        },
-        theme: { color: "#E50914" },
-        handler: async (paymentResponse) => {
-          setCheckoutStatus("Payment received. Verifying securely with Razorpay…");
-          try {
-            const verification = await request(
-              "/api/customer-portal/organization-subscription/orders/verify",
-              {
-                method: "POST",
-                body: JSON.stringify({
-                  ...paymentResponse,
-                  paymentId: order.paymentId
-                })
-              }
-            );
-            if (verification.status === "PENDING") {
-              setCheckoutStatus("Payment is pending provider confirmation. Refresh shortly to check its status.");
-            } else {
-              const emailNotice = verification.receiptEmailStatus === "SMTP_ACCEPTED"
-                ? " The official receipt was emailed to your verified portal address."
-                : verification.receiptEmailStatus === "DISABLED"
-                  ? " Receipt email delivery is disabled in this environment; the PDF is available in payment history."
-                  : "";
-              setCheckoutStatus(`Payment verified. Your organization subscription has been updated.${emailNotice}`);
-            }
-            await refreshPortalData();
-          } catch (verificationError) {
-            if (verificationError.status === 401) onSessionExpired();
-            else {
-              setCheckoutStatus("");
-              setError(
-                verificationError.message ||
-                "Payment verification could not be completed. Refresh payment history before retrying."
-              );
-            }
-          } finally {
-            setBusy(false);
-          }
-        },
-        modal: {
-          ondismiss: () => setBusy(false)
-        }
-      });
-      checkout.on("payment.failed", (paymentError) => {
-        setCheckoutStatus("");
-        setError(paymentError.error?.description || "Payment was not completed.");
-        setBusy(false);
-      });
-      checkout.open();
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "Unable to start the subscription checkout.");
-      setBusy(false);
-    }
-  };
-
   const cancelSubscription = async (subscription) => {
     setBusy(true);
     setError("");
@@ -564,27 +416,6 @@ export default function CustomerPortal({
       const action = enabled ? "enable" : "disable";
       const response = await request(
         `/api/customer-portal/subscriptions/${encodeURIComponent(subscription.id)}/${action}-auto-renew`,
-        { method: "POST", body: JSON.stringify({}) }
-      );
-      setCheckoutStatus(response.message);
-      setAutoRenewForNextCheckout(enabled);
-      await refreshPortalData();
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "Unable to update auto-renew.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setOrganizationAutoRenew = async (subscription, enabled) => {
-    setBusy(true);
-    setError("");
-    setCheckoutStatus("");
-    try {
-      const action = enabled ? "enable" : "disable";
-      const response = await request(
-        `/api/customer-portal/organization-subscription/${encodeURIComponent(subscription.id)}/${action}-auto-renew`,
         { method: "POST", body: JSON.stringify({}) }
       );
       setCheckoutStatus(response.message);
@@ -1186,91 +1017,6 @@ export default function CustomerPortal({
                     placeholder="Enter a phone number for Razorpay"
                   />
                 </label>
-              </div>
-            </section>
-
-            <section className={panelClass}>
-              <OrganizationSubscriptionPlans
-                customerPortalAccess
-                plans={organizationSubscription.plans}
-                billingConfiguration={organizationSubscription.billingConfiguration}
-                currentSubscription={organizationSubscription.currentSubscription}
-                billingCycle="MONTHLY"
-                isProcessing={busy}
-                isLoading={loading}
-                onCheckout={startOrganizationSubscriptionCheckout}
-                onToggleAutoRenew={setOrganizationAutoRenew}
-                onContactSales={onOrganizationContactSales}
-                bgCard={bgCard}
-                bgSurface={bgSurface}
-                textMuted={textMuted}
-              />
-              {(organizationSubscription.currentSubscription ||
-                organizationSubscription.scheduledSubscription) && (
-                <div className={`mt-4 grid gap-3 rounded-xl p-4 sm:grid-cols-2 ${bgSurface}`}>
-                  {organizationSubscription.currentSubscription && (
-                    <div>
-                      <p className={`text-[10px] uppercase ${textMuted}`}>Current organization subscription</p>
-                      <p className="mt-1 text-xs font-semibold">
-                        {organizationSubscription.currentSubscription.plan.name} · {organizationSubscription.currentSubscription.status}
-                      </p>
-                      <p className={`mt-1 text-[10px] ${textMuted}`}>
-                        {formatBillingCycle(organizationSubscription.currentSubscription.billingCycle)} · {formatDate(organizationSubscription.currentSubscription.startsAt)} – {formatDate(organizationSubscription.currentSubscription.endsAt)}
-                      </p>
-                    </div>
-                  )}
-                  {organizationSubscription.scheduledSubscription && (
-                    <div>
-                      <p className={`text-[10px] uppercase ${textMuted}`}>Scheduled plan change</p>
-                      <p className="mt-1 text-xs font-semibold">
-                        {organizationSubscription.scheduledSubscription.plan.name} · {organizationSubscription.scheduledSubscription.status}
-                      </p>
-                      <p className={`mt-1 text-[10px] ${textMuted}`}>
-                        Starts {formatDate(organizationSubscription.scheduledSubscription.startsAt)}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
-              <div className="mt-5 border-t border-gray-500/20 pt-4">
-                <h2 className="text-sm font-bold">Organization subscription payment history</h2>
-                {organizationSubscription.payments.length === 0 ? (
-                  <p className={`mt-3 text-xs ${textMuted}`}>No organization subscription payments are recorded.</p>
-                ) : (
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
-                    {organizationSubscription.payments.map((payment) => (
-                      <article
-                        key={payment.id}
-                        className={`portal-interactive-card flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 ${bgSurface}`}
-                      >
-                        <div className="min-w-0">
-                          <p className="truncate text-xs font-semibold">{payment.planName}</p>
-                          <p className={`mt-1 text-[10px] ${textMuted}`}>
-                            {payment.status.replaceAll("_", " ")} · {formatBillingCycle(payment.billingCycle)} · {formatDate(payment.paidAt || payment.createdAt)}
-                          </p>
-                          <p className={`mt-1 text-xs font-semibold ${textMuted}`}>
-                            {amountFor(payment.amount, payment.currency)}
-                          </p>
-                          {payment.invoice?.invoiceNumber && (
-                            <p className={`mt-1 truncate text-[10px] ${textMuted}`}>
-                              Receipt reference: {payment.invoice.invoiceNumber}
-                            </p>
-                          )}
-                        </div>
-                        {payment.status === "PAID" && payment.invoice && (
-                          <button
-                            type="button"
-                            className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs"
-                            disabled={busy}
-                            onClick={() => downloadOrganizationSubscriptionReceipt(payment)}
-                          >
-                            <Download className="h-3.5 w-3.5" /> Receipt PDF
-                          </button>
-                        )}
-                      </article>
-                    ))}
-                  </div>
-                )}
               </div>
             </section>
 

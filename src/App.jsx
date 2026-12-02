@@ -1,6 +1,6 @@
 import ThemeToggle from './components/ThemeToggle';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { apiRequest } from './services/api';
+import { apiDownload, apiRequest } from './services/api';
 import { billingHistoryDocumentDownload } from './services/subscription-billing-documents';
 import { getStaffLoginErrorMessage, validateStaffLogin } from './services/staff-login';
 import { getThemeClasses } from './theme';
@@ -8,8 +8,8 @@ import { resolveDashboardDateRange } from './services/dashboard-date-range';
 import {
   canAccessOrganizationBillingPortal,
   getApprovedSubscriptionBillingCycles,
-  OFFICIAL_SAAS_PLANS,
 } from './services/subscription-plans';
+import { resolvePublicRoute } from './services/public-navigation';
 import {
   mapCommunication,
   mapCreditAdjustment,
@@ -35,6 +35,7 @@ import AdminHeader from './components/AdminHeader';
 import StaffPasswordRecovery from './components/StaffPasswordRecovery';
 import AIAssistant from './components/AIAssistant';
 import DataTableTools from './components/DataTableTools';
+import PublicLandingPage from './components/PublicLandingPage';
 import {
   LayoutDashboard, Users, FileText, Upload, Receipt, Clock,
   ShieldAlert, CheckSquare, Handshake, AlertTriangle, MessageSquare,
@@ -45,6 +46,7 @@ import {
 } from 'lucide-react';
 
 const CustomerAuth = lazy(() => import('./components/CustomerAuth'));
+const PlatformAdminAuth = lazy(() => import('./components/PlatformAdminAuth'));
 const CustomerPortal = lazy(() => import('./components/CustomerPortal'));
 const DashboardCharts = lazy(() => import('./components/DashboardCharts'));
 const OrganizationSubscriptionPlans = lazy(
@@ -58,6 +60,28 @@ const todayISO = () => new Date().toISOString().slice(0, 10);
 const INITIAL_DASHBOARD_TODAY = todayISO();
 const INITIAL_DASHBOARD_MONTH_START = `${INITIAL_DASHBOARD_TODAY.slice(0, 7)}-01`;
 const DASHBOARD_UNASSIGNED_EXECUTIVE = '__UNASSIGNED__';
+const EMPTY_ORGANISATION_SETTINGS = {
+  companyName: '',
+  legalName: '',
+  gstin: '',
+  taxDetails: '',
+  businessEmail: '',
+  businessPhone: '',
+  website: '',
+  registeredAddress: '',
+  businessAddress: '',
+  currency: 'INR (₹)',
+  fiscalYear: '',
+  paymentTerms: '',
+  escalationEnabled: true,
+  escalationDays: 15,
+  primaryColor: '#E50914',
+  secondaryColor: '#94A3B8',
+  sidebarColor: '#102038',
+  themeMode: 'dark',
+  setupComplete: false,
+  logoUrl: '',
+};
 
 const readStaffPasswordResetToken = () => {
   if (typeof window === 'undefined') return '';
@@ -500,10 +524,14 @@ export default function App() {
 
   // Auth & Portal Mode: 'admin' | 'customer' | 'auth'
   const [portalMode, setPortalMode] = useState('auth');
-  const [authTab, setAuthTab] = useState(() => {
-    const params = new URLSearchParams(window.location.search);
-    return params.has('customerReset') || params.has('customerPortal') ? 'customer' : 'staff';
-  });
+  const [initialPublicRoute] = useState(() => resolvePublicRoute({
+    pathname: window.location.pathname,
+    search: window.location.search,
+    staffResetToken: readStaffPasswordResetToken(),
+  }));
+  const [publicPage, setPublicPage] = useState(() => initialPublicRoute.page);
+  const publicPageAtLoadRef = useRef(publicPage);
+  const [authTab, setAuthTab] = useState(() => initialPublicRoute.authTab);
   const [currentUser, setCurrentUser] = useState(null);
   const [currentRole, setCurrentRole] = useState('');
   const [staffEmail, setStaffEmail] = useState('');
@@ -660,7 +688,6 @@ const handleOrganizationRegistration = async (event) => {
     available: false,
     mode: null,
   });
-  const [subscriptionPlanConfigs, setSubscriptionPlanConfigs] = useState([]);
   const [currentSubscription, setCurrentSubscription] = useState(null);
   const [subscriptionUsage, setSubscriptionUsage] = useState(null);
   const [billingHistory, setBillingHistory] = useState([]);
@@ -676,7 +703,6 @@ const handleOrganizationRegistration = async (event) => {
       ? subscriptionBillingCycle
       : 'MONTHLY';
   const [isProcessingBilling, setIsProcessingBilling] = useState(false);
-  const [planConfigDrafts, setPlanConfigDrafts] = useState({});
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [dataLoadError, setDataLoadError] = useState('');
   const [reportData, setReportData] = useState(null);
@@ -751,67 +777,184 @@ const handleOrganizationRegistration = async (event) => {
   const [isLoadingRecentAutomatedEmails, setIsLoadingRecentAutomatedEmails] = useState(false);
   const [recentAutomatedEmailsError, setRecentAutomatedEmailsError] = useState('');
 
-  // Automation Settings
-    // Org Setup State
-const [orgSettings, setOrgSettings] = useState(() => {
-  try {
-    const savedSettings = localStorage.getItem('auron_collect_org_settings');
+  // Organisation settings are loaded from the authenticated backend session.
+  const [orgSettings, setOrgSettings] = useState({
+    ...EMPTY_ORGANISATION_SETTINGS,
+  });
+  const [orgSettingsLoading, setOrgSettingsLoading] = useState(false);
+  const [orgSettingsLoadError, setOrgSettingsLoadError] = useState('');
+  const [orgSettingsLoadAttempt, setOrgSettingsLoadAttempt] = useState(0);
+  const [orgSettingsSaveError, setOrgSettingsSaveError] = useState('');
+  const [orgSettingsSaving, setOrgSettingsSaving] = useState(false);
+  const [orgLogoUploading, setOrgLogoUploading] = useState(false);
+  const [orgLogoPreview, setOrgLogoPreview] = useState('');
+  const [orgLogoError, setOrgLogoError] = useState('');
+  const isOrganisationAdmin = ['OWNER', 'ADMIN'].includes(currentRole);
+  const canEditOrganisationTheme = isOrganisationAdmin;
 
-    return savedSettings
-      ? { ...{
-          companyName: 'Alpha Auron Private Limited',
-          gstin: '36AAACA8899L1Z4',
-          currency: 'INR (₹)',
-          fiscalYear: 'April - March (FY 2026-27)',
-          defaultTerms: 'Net 30 Days',
-          escalationDays: 15,
-          companyEmail: '',
-          companyPhone: '',
-          companyAddress: '',
-          website: '',
-          logoUrl: '',
-          primaryColor: '#E50914',
-          secondaryColor: '#94A3B8',
-          sidebarColor: '#102038',
-          themeMode: 'dark'
-        }, ...JSON.parse(savedSettings) }
-      : {
-          companyName: 'Alpha Auron Private Limited',
-          gstin: '36AAACA8899L1Z4',
-          currency: 'INR (₹)',
-          fiscalYear: 'April - March (FY 2026-27)',
-          defaultTerms: 'Net 30 Days',
-          escalationDays: 15,
-          companyEmail: '',
-          companyPhone: '',
-          companyAddress: '',
-          website: '',
-          logoUrl: '',
-          primaryColor: '#E50914',
-          secondaryColor: '#94A3B8',
-          sidebarColor: '#102038',
-          themeMode: 'dark'
-        };
-  } catch {
-    return {
-      companyName: 'Alpha Auron Private Limited',
-      gstin: '36AAACA8899L1Z4',
-      currency: 'INR (₹)',
-      fiscalYear: 'April - March (FY 2026-27)',
-      defaultTerms: 'Net 30 Days',
-      escalationDays: 15,
-      companyEmail: '',
-      companyPhone: '',
-      companyAddress: '',
-      website: '',
-      logoUrl: '',
-      primaryColor: '#E50914',
-      secondaryColor: '#94A3B8',
-      sidebarColor: '#102038',
-      themeMode: 'dark'
+  useEffect(() => {
+    let active = true;
+
+    if (!staffSessionActive) {
+      setOrgSettings({ ...EMPTY_ORGANISATION_SETTINGS });
+      setOrgSettingsLoading(false);
+      setOrgSettingsLoadError('');
+      setOrgSettingsSaveError('');
+      setOrgLogoPreview('');
+      return () => {
+        active = false;
+      };
+    }
+
+    setOrgSettings({ ...EMPTY_ORGANISATION_SETTINGS });
+    setOrgSettingsLoading(true);
+    setOrgSettingsLoadError('');
+    setOrgSettingsSaveError('');
+
+    apiRequest('/api/organisation/settings')
+      .then((response) => {
+        if (!response.settings) {
+          throw new Error('The backend returned invalid organisation settings.');
+        }
+        if (active) {
+          setOrgSettings({
+            ...EMPTY_ORGANISATION_SETTINGS,
+            ...response.settings,
+            companyName: response.settings.legalName || '',
+          });
+        }
+      })
+      .catch((error) => {
+        console.error('Unable to load organisation settings:', error);
+        if (active) {
+          setOrgSettingsLoadError(error.message || 'Unable to load organisation settings.');
+        }
+      })
+      .finally(() => {
+        if (active) setOrgSettingsLoading(false);
+      });
+
+    return () => {
+      active = false;
     };
-  }
-});
+  }, [staffSessionActive, currentUser?.organisationId, orgSettingsLoadAttempt]);
+
+  useEffect(() => {
+    let active = true;
+    let objectUrl = '';
+
+    if (!staffSessionActive || !orgSettings.logoUrl) {
+      setOrgLogoPreview('');
+      setOrgLogoError('');
+      return undefined;
+    }
+
+    setOrgLogoError('');
+    apiDownload(orgSettings.logoUrl)
+      .then((blob) => {
+        objectUrl = URL.createObjectURL(blob);
+        if (active) setOrgLogoPreview(objectUrl);
+        else URL.revokeObjectURL(objectUrl);
+      })
+      .catch((error) => {
+        console.error('Unable to load organisation logo:', error);
+        if (active) setOrgLogoError(error.message || 'Unable to load organisation logo.');
+      });
+
+    return () => {
+      active = false;
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [staffSessionActive, orgSettings.logoUrl]);
+
+  const handleSaveOrganisationSettings = async () => {
+    if (
+      !isOrganisationAdmin ||
+      orgSettingsLoading ||
+      orgSettingsLoadError ||
+      orgSettingsSaving
+    ) return;
+
+    const editableFields = [
+      'legalName',
+      'gstin',
+      'taxDetails',
+      'businessEmail',
+      'businessPhone',
+      'website',
+      'registeredAddress',
+      'businessAddress',
+      'currency',
+      'fiscalYear',
+      'paymentTerms',
+      'escalationEnabled',
+      'escalationDays',
+      'primaryColor',
+      'secondaryColor',
+      'sidebarColor',
+      'themeMode',
+    ];
+    const settingsPatch = Object.fromEntries(
+      editableFields.map((field) => [field, orgSettings[field]]),
+    );
+
+    setOrgSettingsSaving(true);
+    setOrgSettingsSaveError('');
+    try {
+      const response = await apiRequest('/api/organisation/settings', {
+        method: 'PATCH',
+        body: JSON.stringify(settingsPatch),
+      });
+      if (!response.settings) {
+        throw new Error('The backend did not confirm the settings update.');
+      }
+      setOrgSettings((current) => ({
+        ...current,
+        ...response.settings,
+        companyName: response.settings.legalName || '',
+      }));
+      showToast(response.message || 'Organisation settings saved successfully.');
+    } catch (error) {
+      console.error('Unable to save organisation settings:', error);
+      setOrgSettingsSaveError(error.message || 'Unable to save organisation settings.');
+    } finally {
+      setOrgSettingsSaving(false);
+    }
+  };
+
+  const handleOrganisationLogoUpload = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    if (!['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) {
+      setOrgLogoError('Choose a PNG, JPEG, or WebP image.');
+      return;
+    }
+
+    const formData = new FormData();
+    formData.append('logo', file);
+    setOrgLogoUploading(true);
+    setOrgLogoError('');
+    try {
+      const response = await apiRequest('/api/organisation/settings/logo', {
+        method: 'POST',
+        body: formData,
+      });
+      if (!response.settings) {
+        throw new Error('The backend did not confirm the logo upload.');
+      }
+      setOrgSettings((current) => ({
+        ...current,
+        ...response.settings,
+      }));
+      showToast(response.message || 'Organisation logo uploaded.');
+    } catch (error) {
+      console.error('Unable to upload organisation logo:', error);
+      setOrgLogoError(error.message || 'Unable to upload organisation logo.');
+    } finally {
+      setOrgLogoUploading(false);
+    }
+  };
   // Sync Organisation Theme with Dashboard Theme
 useEffect(() => {
   setDarkMode(orgSettings.themeMode === 'dark');
@@ -1004,6 +1147,7 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     setCurrentRole('');
     setStaffPassword('');
     setAuthTab('staff');
+    setPublicPage('auth');
     setPortalMode('auth');
     closeStaffPasswordRecovery();
     showToast('Your password was reset. Sign in with your new password.');
@@ -1036,6 +1180,7 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     localStorage.removeItem('auron_customer_user');
     setCustomerSessionActive(false);
     setCustomerUser(null);
+    setPublicPage('auth');
     setPortalMode('auth');
     setAuthTab('customer');
     if (message) showToast(message);
@@ -1049,7 +1194,12 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
       console.error('Unable to remove legacy browser authentication tokens:', error);
     }
 
-    if (staffResetFlowRef.current) return undefined;
+    if (
+      staffResetFlowRef.current ||
+      publicPageAtLoadRef.current === 'admin-auth'
+    ) {
+      return undefined;
+    }
 
     let active = true;
 
@@ -1085,7 +1235,9 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
 
         if (error.status !== 401) {
           console.error('Staff session validation failed:', error);
-          showToast('Unable to verify your session. Check the backend connection and sign in again.');
+          if (publicPageAtLoadRef.current !== 'landing') {
+            showToast('Unable to verify your session. Check the backend connection and sign in again.');
+          }
           return;
         }
       }
@@ -1127,7 +1279,9 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
           });
         } else {
           console.error('Customer session validation failed:', error);
-          showToast('Unable to verify your session. Check the backend connection and sign in again.');
+          if (publicPageAtLoadRef.current !== 'landing') {
+            showToast('Unable to verify your session. Check the backend connection and sign in again.');
+          }
         }
       }
     };
@@ -1211,16 +1365,16 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     setReminderTemplates([]);
     setSubscriptionPlans([]);
     setRazorpayBillingConfiguration({ available: false, mode: null });
-    setSubscriptionPlanConfigs([]);
     setCurrentSubscription(null);
     setSubscriptionUsage(null);
     setBillingHistory([]);
-    setPlanConfigDrafts({});
     setBackendDashboard(null);
     setBackendAgeing(null);
     setReportData(null);
     setStatementData(null);
     setDataLoadError('');
+    setAuthTab('staff');
+    setPublicPage('auth');
     setPortalMode('auth');
   };
 
@@ -1607,31 +1761,6 @@ setRcpForm((prev) => ({
         }),
       ];
 
-      if (currentRole === 'SUPER_ADMIN') {
-        requests.push(
-          apiRequest('/api/subscriptions/plans/configuration', {
-          }).then((response) => {
-            if (!Array.isArray(response?.plans)) {
-              throw new TypeError('Subscription plan configuration API returned an invalid response.');
-            }
-            if (active) {
-              const plans = response.plans;
-              setSubscriptionPlanConfigs(plans);
-              setPlanConfigDrafts(Object.fromEntries(plans.map((plan) => [
-                plan.code,
-                {
-                  proposedMonthlyPrice: plan.proposedMonthlyPrice ?? '',
-                  proposedYearlyPrice: plan.proposedYearlyPrice ?? '',
-                  proposedMaxUsers: plan.proposedMaxUsers ?? '',
-                  proposedMaxCustomers: plan.proposedMaxCustomers ?? '',
-                  proposedMaxInvoicesPerMonth: plan.proposedMaxInvoicesPerMonth ?? '',
-                },
-              ])));
-            }
-          }),
-        );
-      }
-
       const results = await Promise.allSettled(requests);
       const failedRequests = results.filter((result) => result.status === 'rejected');
 
@@ -1644,6 +1773,14 @@ setRcpForm((prev) => ({
     };
 
     const loadSubscription = async () => {
+      if (!canAccessOrganizationBillingPortal(currentRole)) {
+        setBillingHistory([]);
+        setCurrentSubscription(null);
+        setSubscriptionUsage(null);
+        setActivePlan('');
+        return;
+      }
+
       try {
         const historyResponse = await apiRequest('/api/subscriptions/billing/history', {
         });
@@ -1653,9 +1790,11 @@ setRcpForm((prev) => ({
         if (active) setBillingHistory(historyResponse.invoices);
       } catch (error) {
         if (active) {
-          console.error('Billing history request failed:', error);
           setBillingHistory([]);
-          setDataLoadError('Subscription billing history could not be loaded. Check the backend connection and refresh.');
+          if (error.status !== 403) {
+            console.error('Billing history request failed:', error);
+            setDataLoadError('Subscription billing history could not be loaded. Check the backend connection and refresh.');
+          }
         }
       }
 
@@ -1685,7 +1824,7 @@ setRcpForm((prev) => ({
         if (!active) return;
         setCurrentSubscription(null);
         setSubscriptionUsage(null);
-        if (error.status !== 404) {
+        if (error.status !== 404 && error.status !== 403) {
           console.error('Subscription data request failed:', error);
           setDataLoadError('Subscription details could not be loaded. Check the backend connection and refresh.');
         }
@@ -2784,77 +2923,6 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
   }
 };
 
-const refreshPlanConfigurations = async () => {
-  const [configResponse, plansResponse] = await Promise.all([
-    apiRequest('/api/subscriptions/plans/configuration', {
-    }),
-    apiRequest('/api/subscriptions/plans', {
-    }),
-  ]);
-  if (!Array.isArray(configResponse?.plans) || !Array.isArray(plansResponse?.plans)) {
-    throw new TypeError('Subscription plan configuration API returned an invalid response.');
-  }
-  const configurations = configResponse.plans;
-  setSubscriptionPlanConfigs(configurations);
-  setSubscriptionPlans(plansResponse.plans);
-  setPlanConfigDrafts(Object.fromEntries(configurations.map((item) => [
-    item.code,
-    {
-      proposedMonthlyPrice: item.proposedMonthlyPrice ?? '',
-      proposedYearlyPrice: item.proposedYearlyPrice ?? '',
-      proposedMaxUsers: item.proposedMaxUsers ?? '',
-      proposedMaxCustomers: item.proposedMaxCustomers ?? '',
-      proposedMaxInvoicesPerMonth: item.proposedMaxInvoicesPerMonth ?? '',
-    },
-  ])));
-};
-
-const handleSavePlanProposal = async (plan) => {
-  const draft = planConfigDrafts[plan.code] || {};
-  const toNullableNumber = (value) => value === '' ? null : Number(value);
-  try {
-    await apiRequest(`/api/subscriptions/plans/${encodeURIComponent(plan.code)}/configuration`, {
-      method: 'PATCH',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({
-        proposedMonthlyPrice: toNullableNumber(draft.proposedMonthlyPrice),
-        proposedYearlyPrice: toNullableNumber(draft.proposedYearlyPrice),
-        proposedMaxUsers: toNullableNumber(draft.proposedMaxUsers),
-        proposedMaxCustomers: toNullableNumber(draft.proposedMaxCustomers),
-        proposedMaxInvoicesPerMonth: toNullableNumber(draft.proposedMaxInvoicesPerMonth),
-      }),
-    });
-    await refreshPlanConfigurations();
-    showToast(`${plan.name} proposal saved. Existing approved terms remain unchanged until approval.`);
-  } catch (error) {
-    console.error('Subscription plan proposal save failed:', error);
-    showToast(error.message || 'Unable to save the plan proposal.');
-  }
-};
-
-const handleApprovePlan = async (plan, approval) => {
-  const message = approval === 'pricingApproved'
-    ? `Approve the configured price for ${plan.name}?`
-    : `Approve the configured limits for ${plan.name}? Empty limits will mean unlimited.`;
-  if (!window.confirm(message)) return;
-  try {
-    await apiRequest(`/api/subscriptions/plans/${encodeURIComponent(plan.code)}/approve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ [approval]: true }),
-    });
-    await refreshPlanConfigurations();
-    showToast(`${plan.name} approval saved.`);
-  } catch (error) {
-    console.error('Subscription plan approval failed:', error);
-    showToast(error.message || 'Unable to approve the plan configuration.');
-  }
-};
-
    const handlePostReceipt = async (e) => {
   e.preventDefault();
 
@@ -3238,6 +3306,18 @@ const handleApprovePlan = async (plan, approval) => {
     getThemeClasses(darkMode);
   const customerTheme = getThemeClasses(customerDarkMode);
 
+  if (portalMode === 'auth' && publicPage === 'landing') {
+    return <PublicLandingPage />;
+  }
+
+  if (portalMode === 'auth' && publicPage === 'admin-auth') {
+    return (
+      <Suspense fallback={<div className="grid min-h-screen place-items-center bg-[#0B1729] text-white">Loading secure sign-in…</div>}>
+        <PlatformAdminAuth />
+      </Suspense>
+    );
+  }
+
   // --- DUAL LOGIN & REGISTRATION VIEW ---
   if (portalMode === 'auth') {
     return (
@@ -3259,11 +3339,16 @@ const handleApprovePlan = async (plan, approval) => {
             </div>
           </div>
 
-          <ThemeToggle
-  darkMode={darkMode}
-  setDarkMode={setDarkMode}
-  bgSurface={bgCard}
-/>
+          <div className="flex items-center gap-3">
+            <a href="/" className={`text-xs font-semibold transition hover:text-[#E50914] ${textMuted}`}>
+              Back to website
+            </a>
+            <ThemeToggle
+              darkMode={darkMode}
+              setDarkMode={setDarkMode}
+              bgSurface={bgCard}
+            />
+          </div>
         </div>
 
         {/* Center Auth Card */}
@@ -3289,7 +3374,7 @@ const handleApprovePlan = async (plan, approval) => {
         : textMuted
     }`}
   >
-    Staff Login
+    Business Login
   </button>
 
   <button
@@ -3301,7 +3386,7 @@ const handleApprovePlan = async (plan, approval) => {
         : textMuted
     }`}
   >
-    Customer Portal
+    Customer Login
   </button>
 </div>
 
@@ -3310,7 +3395,7 @@ const handleApprovePlan = async (plan, approval) => {
     onClick={() => setAuthTab('register')}
     className="text-xs font-semibold text-[#E50914] hover:underline"
   >
-    Create an Organization Account
+    Business Sign Up
   </button>
 </div>}
 
@@ -3432,7 +3517,7 @@ const handleApprovePlan = async (plan, approval) => {
   aria-busy={isLoggingIn}
   className="w-full py-3 rounded-xl bg-[#E50914] hover:bg-[#B00020] text-white font-bold text-xs transition shadow-lg shadow-[#E50914]/25 disabled:opacity-60"
 >
-  {isLoggingIn ? 'Signing In...' : 'Access Admin Workspace'}
+  {isLoggingIn ? 'Signing In...' : 'Access Business Portal'}
 </button>
               {staffLoginErrors.form && (
                 <p className="text-xs text-red-600" role="alert" aria-live="polite">
@@ -3479,7 +3564,7 @@ const handleApprovePlan = async (plan, approval) => {
                 {isLoggingIn ? 'Creating Account...' : 'Create Organization Account'}
               </button>
               <button type="button" onClick={() => setAuthTab('staff')} className={`w-full text-xs ${textMuted}`}>
-                Return to Staff Login
+                Return to Business Login
               </button>
             </form>
           )}
@@ -3516,7 +3601,6 @@ const handleApprovePlan = async (plan, approval) => {
       <Suspense fallback={<div className={`min-h-screen grid place-items-center ${customerTheme.bgCanvas}`} role="status">Loading customer portal…</div>}>
         <CustomerPortal
           user={customerUser}
-          onOrganizationContactSales={() => showToast('Contact Alpha Auron to discuss Enterprise pricing.')}
           onSessionExpired={() => clearCustomerSession('Your customer session expired. Please sign in again.')}
           onLogout={(message) => clearCustomerSession(message || 'You have been signed out.')}
           darkMode={customerDarkMode}
@@ -3597,6 +3681,7 @@ const handleApprovePlan = async (plan, approval) => {
   }}
   onOpenCustomerPortal={() => {
     setAuthTab('customer');
+    setPublicPage('auth');
     setPortalMode('auth');
   }}
   darkMode={darkMode}
@@ -3972,13 +4057,39 @@ secondaryColor={orgSettings.secondaryColor}
                   Configure fiscal year, tax identifiers, default payment terms, and automated dunning escalation rules.
                 </p>
               </div>
+              {orgSettingsLoading && (
+                <p className={`text-xs ${textMuted}`} role="status">
+                  Loading organisation settings…
+                </p>
+              )}
+              {orgSettingsLoadError && (
+                <div className="space-y-2" role="alert">
+                  <p className="text-xs text-rose-500">{orgSettingsLoadError}</p>
+                  <button
+                    onClick={() => setOrgSettingsLoadAttempt((attempt) => attempt + 1)}
+                    className="px-4 py-2 rounded-xl border text-xs font-semibold"
+                  >
+                    Retry loading
+                  </button>
+                </div>
+              )}
+              {!orgSettingsLoading && !orgSettingsLoadError && (
+                <p className={`text-xs ${textMuted}`}>
+                  {!isOrganisationAdmin && 'Organisation settings are read-only for your role. '}
+                  {orgSettings.setupComplete ? 'Setup complete.' : 'Setup incomplete.'}
+                </p>
+              )}
+              {orgSettingsSaveError && (
+                <p className="text-xs text-rose-500" role="alert">{orgSettingsSaveError}</p>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                   <label className="block text-xs font-semibold mb-1">Legal Entity Name</label>
                   <input
                     type="text"
-                    value={orgSettings.companyName}
-                    onChange={(e) => setOrgSettings({ ...orgSettings, companyName: e.target.value })}
+                    value={orgSettings.legalName || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+                    onChange={(e) => setOrgSettings({ ...orgSettings, legalName: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
                 </div>
@@ -3986,7 +4097,8 @@ secondaryColor={orgSettings.secondaryColor}
                   <label className="block text-xs font-semibold mb-1">Corporate GSTIN</label>
                   <input
                     type="text"
-                    value={orgSettings.gstin}
+                    value={orgSettings.gstin || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
                     onChange={(e) => setOrgSettings({ ...orgSettings, gstin: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
@@ -4004,8 +4116,9 @@ secondaryColor={orgSettings.secondaryColor}
     <label className="block text-xs font-semibold mb-1">Legal Entity Name</label>
     <input
       type="text"
-      value={orgSettings.companyName}
-      onChange={(e) => setOrgSettings({ ...orgSettings, companyName: e.target.value })}
+      value={orgSettings.legalName || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, legalName: e.target.value })}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
     />
   </div>
@@ -4014,8 +4127,20 @@ secondaryColor={orgSettings.secondaryColor}
     <label className="block text-xs font-semibold mb-1">Corporate GSTIN</label>
     <input
       type="text"
-      value={orgSettings.gstin}
+      value={orgSettings.gstin || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
       onChange={(e) => setOrgSettings({ ...orgSettings, gstin: e.target.value })}
+      className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
+    />
+  </div>
+
+  <div className="sm:col-span-2">
+    <label className="block text-xs font-semibold mb-1">Tax Details</label>
+    <textarea
+      value={orgSettings.taxDetails || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, taxDetails: e.target.value })}
+      rows={2}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
     />
   </div>
@@ -4034,18 +4159,63 @@ secondaryColor={orgSettings.secondaryColor}
     <label className="block text-xs font-semibold mb-1">Financial Year Cycle</label>
     <input
       type="text"
-      value={orgSettings.fiscalYear}
+      value={orgSettings.fiscalYear || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
       onChange={(e) => setOrgSettings({ ...orgSettings, fiscalYear: e.target.value })}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
     />
   </div>
 
   <div>
+    <label className="block text-xs font-semibold mb-1">Default Payment Terms</label>
+    <input
+      type="text"
+      value={orgSettings.paymentTerms || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, paymentTerms: e.target.value })}
+      className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
+    />
+  </div>
+
+  <div>
+    <label className="block text-xs font-semibold mb-1">Escalation Delay (days)</label>
+    <input
+      type="number"
+      min="1"
+      max="365"
+      value={orgSettings.escalationDays ?? ''}
+      disabled={!isOrganisationAdmin || !orgSettings.escalationEnabled || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({
+        ...orgSettings,
+        escalationDays: e.target.value === '' ? '' : Number(e.target.value),
+      })}
+      className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
+    />
+  </div>
+
+  <div className="flex items-center gap-2 sm:col-span-2">
+    <input
+      type="checkbox"
+      id="organisation-escalation-enabled"
+      checked={orgSettings.escalationEnabled}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({
+        ...orgSettings,
+        escalationEnabled: e.target.checked,
+      })}
+    />
+    <label htmlFor="organisation-escalation-enabled" className="text-xs font-semibold">
+      Enable payment escalation
+    </label>
+  </div>
+
+  <div>
     <label className="block text-xs font-semibold mb-1">Company Email</label>
     <input
       type="email"
-      value={orgSettings.companyEmail}
-      onChange={(e) => setOrgSettings({ ...orgSettings, companyEmail: e.target.value })}
+      value={orgSettings.businessEmail || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, businessEmail: e.target.value })}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
     />
   </div>
@@ -4054,8 +4224,9 @@ secondaryColor={orgSettings.secondaryColor}
     <label className="block text-xs font-semibold mb-1">Company Phone</label>
     <input
       type="tel"
-      value={orgSettings.companyPhone}
-      onChange={(e) => setOrgSettings({ ...orgSettings, companyPhone: e.target.value })}
+      value={orgSettings.businessPhone || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, businessPhone: e.target.value })}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
     />
   </div>
@@ -4064,7 +4235,8 @@ secondaryColor={orgSettings.secondaryColor}
     <label className="block text-xs font-semibold mb-1">Company Website</label>
     <input
       type="text"
-      value={orgSettings.website}
+      value={orgSettings.website || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
       onChange={(e) => setOrgSettings({ ...orgSettings, website: e.target.value })}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
     />
@@ -4072,10 +4244,21 @@ secondaryColor={orgSettings.secondaryColor}
   
 
   <div className="sm:col-span-2">
-    <label className="block text-xs font-semibold mb-1">Company Address</label>
+    <label className="block text-xs font-semibold mb-1">Registered Address</label>
     <textarea
-      value={orgSettings.companyAddress}
-      onChange={(e) => setOrgSettings({ ...orgSettings, companyAddress: e.target.value })}
+      value={orgSettings.registeredAddress || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, registeredAddress: e.target.value })}
+      className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
+      rows={2}
+    />
+  </div>
+  <div className="sm:col-span-2">
+    <label className="block text-xs font-semibold mb-1">Business Address</label>
+    <textarea
+      value={orgSettings.businessAddress || ''}
+      disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+      onChange={(e) => setOrgSettings({ ...orgSettings, businessAddress: e.target.value })}
       className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
       rows={3}
     />
@@ -4085,29 +4268,20 @@ secondaryColor={orgSettings.secondaryColor}
 
   <input
     type="file"
-    accept="image/*"
-    onChange={(e) => {
-      const file = e.target.files[0];
-      if (file) {
-        const reader = new FileReader();
-        reader.onloadend = () => {
-          setOrgSettings({
-            ...orgSettings,
-            logoUrl: reader.result
-          });
-        };
-        reader.readAsDataURL(file);
-      }
-    }}
+    accept="image/png,image/jpeg,image/webp"
+    disabled={!isOrganisationAdmin || orgLogoUploading}
+    onChange={handleOrganisationLogoUpload}
     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
   />
 
-  {orgSettings.logoUrl && (
+  {orgLogoUploading && <p className={`mt-2 text-xs ${textMuted}`}>Uploading logo…</p>}
+  {orgLogoError && <p className="mt-2 text-xs text-rose-500" role="alert">{orgLogoError}</p>}
+  {orgLogoPreview && (
     <div className="mt-3">
       <p className="text-xs mb-2">Logo Preview</p>
       <img
-        src={orgSettings.logoUrl}
-        alt="Company Logo Preview"
+        src={orgLogoPreview}
+        alt="Organisation logo preview"
         className="h-16 max-w-40 object-contain rounded-lg border p-2"
       />
     </div>
@@ -4129,6 +4303,7 @@ secondaryColor={orgSettings.secondaryColor}
   <input
     type="color"
     value={orgSettings.primaryColor}
+    disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError)}
     onChange={(e) =>
       setOrgSettings({ ...orgSettings, primaryColor: e.target.value })
     }
@@ -4143,6 +4318,7 @@ secondaryColor={orgSettings.secondaryColor}
   <input
     type="color"
     value={orgSettings.secondaryColor}
+    disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError)}
     onChange={(e) =>
       setOrgSettings({ ...orgSettings, secondaryColor: e.target.value })
     }
@@ -4157,6 +4333,7 @@ secondaryColor={orgSettings.secondaryColor}
   <input
     type="color"
     value={orgSettings.sidebarColor}
+    disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError)}
     onChange={(e) =>
       setOrgSettings({ ...orgSettings, sidebarColor: e.target.value })
     }
@@ -4170,6 +4347,7 @@ secondaryColor={orgSettings.secondaryColor}
   </label>
   <select
     value={orgSettings.themeMode}
+    disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError)}
     onChange={(e) =>
       setOrgSettings({ ...orgSettings, themeMode: e.target.value })
     }
@@ -4182,24 +4360,19 @@ secondaryColor={orgSettings.secondaryColor}
 </div>
 
 <button
-  onClick={() => {
-  try {
-    localStorage.setItem('auron_collect_org_settings', JSON.stringify(orgSettings));
-    showToast('Organisation settings saved successfully.');
-  } catch (error) {
-    showToast('Unable to save settings.');
-  }
-}}
-  className="px-5 py-2.5 rounded-xl bg-[#E50914] text-white text-xs font-bold"
+  onClick={handleSaveOrganisationSettings}
+  disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError) || orgSettingsSaving || orgLogoUploading}
+  className="px-5 py-2.5 rounded-xl bg-[#E50914] text-white text-xs font-bold disabled:opacity-60"
 >
-  Save Configuration
+  {orgSettingsSaving ? 'Saving…' : 'Save Configuration'}
 </button>
                 </div>
                 <div>
                   <label className="block text-xs font-semibold mb-1">Financial Year Cycle</label>
                   <input
                     type="text"
-                    value={orgSettings.fiscalYear}
+                    value={orgSettings.fiscalYear || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
                     onChange={(e) => setOrgSettings({ ...orgSettings, fiscalYear: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
@@ -4209,8 +4382,9 @@ secondaryColor={orgSettings.secondaryColor}
                   <label className="block text-xs font-semibold mb-1">Company Email</label>
                   <input
                     type="email"
-                    value={orgSettings.companyEmail}
-                    onChange={(e) => setOrgSettings({ ...orgSettings, companyEmail: e.target.value })}
+                    value={orgSettings.businessEmail || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+                    onChange={(e) => setOrgSettings({ ...orgSettings, businessEmail: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
                 </div>
@@ -4219,8 +4393,9 @@ secondaryColor={orgSettings.secondaryColor}
                   <label className="block text-xs font-semibold mb-1">Company Phone</label>
                   <input
                     type="text"
-                    value={orgSettings.companyPhone}
-                    onChange={(e) => setOrgSettings({ ...orgSettings, companyPhone: e.target.value })}
+                    value={orgSettings.businessPhone || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+                    onChange={(e) => setOrgSettings({ ...orgSettings, businessPhone: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
                 </div>
@@ -4229,7 +4404,8 @@ secondaryColor={orgSettings.secondaryColor}
                   <label className="block text-xs font-semibold mb-1">Company Website</label>
                   <input
                     type="url"
-                    value={orgSettings.website}
+                    value={orgSettings.website || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
                     onChange={(e) => setOrgSettings({ ...orgSettings, website: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
@@ -4239,16 +4415,18 @@ secondaryColor={orgSettings.secondaryColor}
                   <label className="block text-xs font-semibold mb-1">Company Address</label>
                   <input
                     type="text"
-                    value={orgSettings.companyAddress}
-                    onChange={(e) => setOrgSettings({ ...orgSettings, companyAddress: e.target.value })}
+                    value={orgSettings.businessAddress || ''}
+                    disabled={!isOrganisationAdmin || orgSettingsLoading || Boolean(orgSettingsLoadError)}
+                    onChange={(e) => setOrgSettings({ ...orgSettings, businessAddress: e.target.value })}
                     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
                   />
                 </div>
               <button
-                onClick={() => showToast('Organisation governance settings saved successfully.')}
-                className="px-5 py-2.5 rounded-xl bg-[#E50914] text-white text-xs font-bold"
+                onClick={handleSaveOrganisationSettings}
+                disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError) || orgSettingsSaving || orgLogoUploading}
+                className="px-5 py-2.5 rounded-xl bg-[#E50914] text-white text-xs font-bold disabled:opacity-60"
               >
-                Save Configuration
+                {orgSettingsSaving ? 'Saving…' : 'Save Configuration'}
               </button>
             </div>
           )}
@@ -5686,63 +5864,11 @@ secondaryColor={orgSettings.secondaryColor}
               </div>
 
               {currentRole === 'SUPER_ADMIN' && (
-                <section className={'rounded-2xl border p-5 space-y-4 ' + bgCard}>
-                  <div>
-                    <h3 className="text-lg font-bold">Management Plan Configuration</h3>
-                    <p className={'text-xs mt-1 ' + textMuted}>Official Starter, Growth and Business monthly prices are fixed in the backend catalog and do not require pricing approval. Optional limit proposals remain subject to approval; blank limits are treated as unlimited only after approval.</p>
-                  </div>
-                  <div className="space-y-4">
-                    {subscriptionPlanConfigs.map((plan) => {
-                      const draft = planConfigDrafts[plan.code] || {};
-                      const isBuiltInPlan = OFFICIAL_SAAS_PLANS.some(
-                        (officialPlan) => officialPlan.code === plan.code
-                      );
-                      const updateDraft = (field, value) => setPlanConfigDrafts((existing) => ({
-                        ...existing,
-                        [plan.code]: { ...(existing[plan.code] || {}), [field]: value },
-                      }));
-                      const fields = [
-                        ['proposedMonthlyPrice', 'Proposed monthly price (INR)'],
-                        ['proposedYearlyPrice', 'Proposed annual price (INR)'],
-                        ['proposedMaxUsers', 'Maximum users'],
-                        ['proposedMaxCustomers', 'Maximum customers'],
-                        ['proposedMaxInvoicesPerMonth', 'Invoices per month'],
-                      ];
-                      return (
-                        <div key={plan.id} className="rounded-xl border border-gray-500/20 p-4">
-                          <div className="flex flex-col sm:flex-row sm:justify-between gap-2">
-                            <h4 className="font-bold">{plan.name}</h4>
-                            <p className={'text-xs ' + textMuted}>
-                              {isBuiltInPlan
-                                ? 'Official built-in plan · pricing approval is not required'
-                                : `Active pricing: ${plan.pricingStatus} · Proposed pricing: ${plan.pricingProposalStatus} · ${plan.isActive ? 'Purchasable' : 'Not purchasable'}`}
-                              {` · Active limits: ${plan.limitsStatus} · Proposed limits: ${plan.limitsProposalStatus}`}
-                            </p>
-                          </div>
-                          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 mt-4">
-                            {fields.map(([field, label]) => (
-                              <label key={field} className={'text-xs ' + textMuted}>
-                                {label}
-                                <input
-                                  type="number"
-                                  min="0"
-                                  step={field.includes('Price') ? '0.01' : '1'}
-                                  value={draft[field] ?? ''}
-                                  onChange={(event) => updateDraft(field, event.target.value)}
-                                  className={`block w-full mt-1 rounded-lg border p-2 text-sm ${bgSurface}`}
-                                />
-                              </label>
-                            ))}
-                          </div>
-                          <div className="flex flex-wrap gap-2 mt-4">
-                            <button onClick={() => handleSavePlanProposal(plan)} className="rounded-lg bg-slate-600 px-3 py-2 text-xs font-bold text-white">Save proposal</button>
-                            <button onClick={() => handleApprovePlan(plan, 'pricingApproved')} className="rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white">Approve pricing</button>
-                            <button onClick={() => handleApprovePlan(plan, 'limitsApproved')} className="rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white">Approve limits (blank = unlimited)</button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
+                <section className={'rounded-2xl border p-5 ' + bgCard} role="status">
+                  <h3 className="text-lg font-bold">Global plan configuration is restricted</h3>
+                  <p className={'mt-2 text-xs ' + textMuted}>
+                    Staff accounts, including legacy SUPER_ADMIN accounts, cannot manage platform plans. This access is reserved for the separate Platform Admin Portal. Existing staff accounts are not converted.
+                  </p>
                 </section>
               )}
 

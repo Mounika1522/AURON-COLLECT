@@ -142,11 +142,14 @@ export const registerCustomer = async (req, res) => {
     }
 
     const emailCustomers = await prisma.$queryRaw`
-      SELECT "id", "email", "phone", "organisationId"
-      FROM "Customer"
-      WHERE "status" = 'ACTIVE'
-        AND "email" IS NOT NULL
-        AND LOWER(BTRIM("email")) = ${cleanEmail}
+      SELECT customer."id", customer."email", customer."phone", customer."organisationId"
+      FROM "Customer" AS customer
+      INNER JOIN "Organisation" AS organisation
+        ON organisation."id" = customer."organisationId"
+      WHERE customer."status" = 'ACTIVE'
+        AND organisation."status" = 'ACTIVE'
+        AND customer."email" IS NOT NULL
+        AND LOWER(BTRIM(customer."email")) = ${cleanEmail}
     `;
     const matchingCustomers = emailCustomers.filter(
       (customer) =>
@@ -230,20 +233,35 @@ export const loginCustomer = async (req, res) => {
             id: true,
             name: true,
             status: true,
-            organisationId: true
+            organisationId: true,
+            organisation: {
+              select: { status: true }
+            }
           }
         }
       }
     });
 
+    const passwordMatches = account
+      ? await bcrypt.compare(password, account.passwordHash)
+      : false;
     if (
       !account ||
       account.customer.status !== "ACTIVE" ||
-      !(await bcrypt.compare(password, account.passwordHash))
+      !passwordMatches
     ) {
       return res.status(401).json({
         success: false,
         message: "Email or password is incorrect."
+      });
+    }
+    if (account.customer.organisation?.status !== "ACTIVE") {
+      return res.status(403).json({
+        success: false,
+        code: account.customer.organisation?.status === "SUSPENDED"
+          ? "ORGANISATION_SUSPENDED"
+          : "ORGANISATION_UNAVAILABLE",
+        message: "Access to this organisation is unavailable."
       });
     }
     if (!account.emailVerifiedAt) {

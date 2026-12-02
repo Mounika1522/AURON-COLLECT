@@ -85,6 +85,12 @@ export const register = async (req, res) => {
         }
       });
 
+      await tx.organisationSettings.create({
+        data: {
+          organisationId: organisation.id
+        }
+      });
+
       const user = await tx.user.create({
         data: {
           name: name.trim(),
@@ -156,6 +162,11 @@ export const login = async (req, res) => {
     const user = await prisma.user.findFirst({
       where: {
         email: normalizedEmail
+      },
+      include: {
+        organisation: {
+          select: { status: true }
+        }
       }
     });
 
@@ -166,15 +177,20 @@ export const login = async (req, res) => {
       });
     }
 
-    const passwordMatch = await bcrypt.compare(
-      password,
-      user.password
-    );
-
-    if (!passwordMatch) {
+    if (!(await bcrypt.compare(password, user.password))) {
       return res.status(401).json({
         success: false,
         message: "Invalid email or password."
+      });
+    }
+
+    if (user.organisation?.status !== "ACTIVE") {
+      return res.status(403).json({
+        success: false,
+        code: user.organisation?.status === "SUSPENDED"
+          ? "ORGANISATION_SUSPENDED"
+          : "ORGANISATION_UNAVAILABLE",
+        message: "Access to this organisation is unavailable."
       });
     }
 

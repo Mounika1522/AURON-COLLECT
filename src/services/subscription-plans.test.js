@@ -14,18 +14,13 @@ test('organization plan portal is restricted to organization admins and owners',
   assert.equal(canAccessOrganizationBillingPortal('ADMIN'), true);
   assert.equal(canAccessOrganizationBillingPortal('OWNER'), true);
   assert.equal(canAccessOrganizationBillingPortal('SUPER_ADMIN'), false);
+  assert.equal(canAccessOrganizationBillingPortal('EMPLOYEE'), false);
+  assert.equal(canAccessOrganizationBillingPortal('USER'), false);
   assert.equal(canAccessOrganizationBillingPortal('COLLECTOR'), false);
   assert.equal(canAccessOrganizationBillingPortal('CUSTOMER'), false);
   assert.equal(canAccessOrganizationBillingPortal(null), false);
   assert.equal(canViewOrganizationBillingPlans({ role: undefined }), false);
-  assert.equal(
-    canViewOrganizationBillingPlans({ role: undefined, customerPortalAccess: true }),
-    true
-  );
-  assert.equal(
-    canViewOrganizationBillingPlans({ role: 'CUSTOMER', readOnly: true }),
-    true
-  );
+  assert.equal(canViewOrganizationBillingPlans({ role: 'CUSTOMER' }), false);
 });
 
 test("official plan actions distinguish subscription upgrades and downgrades", () => {

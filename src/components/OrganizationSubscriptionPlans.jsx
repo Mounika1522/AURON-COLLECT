@@ -26,8 +26,6 @@ export default function OrganizationSubscriptionPlans({
   onBillingCycleChange,
   isProcessing,
   isLoading,
-  readOnly = false,
-  customerPortalAccess = false,
   onCheckout,
   onToggleAutoRenew,
   onContactSales,
@@ -37,11 +35,9 @@ export default function OrganizationSubscriptionPlans({
 }) {
   const [autoRenewForNextCheckout, setAutoRenewForNextCheckout] = useState(false);
   const [billingPhone, setBillingPhone] = useState('');
-  const canManageBilling =
-    (customerPortalAccess || canAccessOrganizationBillingPortal(role)) &&
-    !readOnly;
+  const canManageBilling = canAccessOrganizationBillingPortal(role);
 
-  if (!canViewOrganizationBillingPlans({ role, customerPortalAccess, readOnly })) {
+  if (!canViewOrganizationBillingPlans({ role })) {
     return (
       <div className={`rounded-2xl border p-5 text-sm ${bgCard}`} role="alert">
         Organization billing access is limited to organization administrators and owners.
@@ -145,8 +141,7 @@ export default function OrganizationSubscriptionPlans({
             </label>
           )}
           {(autoRenewForNextCheckout ||
-            (currentSubscription?.autoRenewRequested && !currentSubscription?.autoRenew)) &&
-            !customerPortalAccess && (
+            (currentSubscription?.autoRenewRequested && !currentSubscription?.autoRenew)) && (
               <label className="mt-3 block max-w-sm">
                 <span className={`text-[10px] ${textMuted}`}>Billing phone for Razorpay</span>
                 <input

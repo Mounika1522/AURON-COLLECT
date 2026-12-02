@@ -64,13 +64,7 @@ export const OFFICIAL_SAAS_PLANS = Object.freeze([
 export const canAccessOrganizationBillingPortal = (role) =>
   role === 'ADMIN' || role === 'OWNER';
 
-export const canViewOrganizationBillingPlans = ({
-  role,
-  customerPortalAccess = false,
-  readOnly = false,
-}) =>
-  customerPortalAccess ||
-  readOnly ||
+export const canViewOrganizationBillingPlans = ({ role }) =>
   canAccessOrganizationBillingPortal(role);
 
 const OFFICIAL_PLAN_RANK = Object.freeze({

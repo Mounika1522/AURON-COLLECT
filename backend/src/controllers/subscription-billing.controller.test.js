@@ -101,16 +101,21 @@ test("legacy Growth receipt download returns a labelled branded reissue without 
   const originalSecret = process.env.JWT_SECRET;
   process.env.JWT_SECRET = "receipt-controller-regression-test-secret";
   try {
-    const response = createResponse();
-    const handler = createDownloadBillingReceiptHandler({ db });
-    await handler({
-      params: { id: "invoice-legacy" },
-      user: { role: "OWNER", organisationId: payment.organisationId },
-      protocol: "http",
-      get: () => "localhost:5000"
-    }, response);
+    const responses = [];
+    for (const role of ["OWNER", "ADMIN"]) {
+      const response = createResponse();
+      const handler = createDownloadBillingReceiptHandler({ db });
+      await handler({
+        params: { id: "invoice-legacy" },
+        user: { role, organisationId: payment.organisationId },
+        protocol: "http",
+        get: () => "localhost:5000"
+      }, response);
+      assert.equal(response.statusCode, 200, `${role} should retain organisation billing access`);
+      responses.push(response);
+    }
+    const response = responses[1];
 
-    assert.equal(response.statusCode, 200);
     assert.equal(response.headers["content-type"], "application/pdf");
     assert.equal(response.headers["cache-control"], "private, no-store");
     assert.ok(response.headers["content-disposition"].includes(

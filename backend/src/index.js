@@ -30,6 +30,8 @@ import subscriptionRoutes from "./routes/subscription.routes.js";
 import customerSubscriptionPlanRoutes from "./routes/customer-subscription-plan.routes.js";
 import creditAdjustmentRoutes from "./routes/credit-adjustment.routes.js";
 import adminNotificationRoutes from "./routes/admin-notification.routes.js";
+import organisationSettingsRoutes from "./routes/organisation-settings.routes.js";
+import platformAdminRoutes from "./routes/platform-admin.routes.js";
 
 import { startReminderScheduler } from "./services/reminder.scheduler.js";
 import { handleRazorpayWebhook } from "./controllers/subscription-billing.controller.js";
@@ -216,6 +218,8 @@ app.use("/api/subscriptions", subscriptionRoutes);
 app.use("/api/customer-subscription-plans", customerSubscriptionPlanRoutes);
 app.use("/api/credit-adjustments", creditAdjustmentRoutes);
 app.use("/api/admin-notifications", adminNotificationRoutes);
+app.use("/api/organisation/settings", organisationSettingsRoutes);
+app.use("/api/platform-admin", platformAdminRoutes);
 
 // ==============================
 // 404 HANDLER

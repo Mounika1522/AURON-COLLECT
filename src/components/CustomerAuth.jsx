@@ -400,7 +400,7 @@ export default function CustomerAuth({
       </div>
 
       <button className={`mt-4 w-full py-2 text-xs ${textMuted}`} onClick={onBackToStaff} type="button">
-        Return to staff login
+        Return to business login
       </button>
     </div>
   );

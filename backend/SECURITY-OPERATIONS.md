@@ -36,6 +36,23 @@ other sessions are rejected afterward. Apply the
 `20261130120000_staff_session_version` migration before deploying this backend
 change.
 
+## Organisation settings
+
+`GET /api/organisation/settings` and the logo read route require an authenticated
+staff session. The organisation scope comes from that session; clients cannot
+select another organisation. Settings writes and logo uploads are restricted to
+`OWNER` and `ADMIN` accounts. Employees may read settings but cannot update
+them. The `20261202102000_add_organisation_settings` migration creates empty,
+tenant-specific settings for existing organisations without copying browser
+storage or changing organisation records.
+
+Logo uploads accept PNG, JPEG, and WebP files up to 2 MB. They are stored under
+the backend's private `uploads/organisation-logos` directory with generated
+names, are not served as static files, and are retrieved through the
+authenticated, organisation-scoped API. Deployments must provide persistent,
+private storage for that directory; do not expose it through a public static
+file server.
+
 ## Reminder history deletion
 
 `DELETE /api/reminders/:id` is restricted to organization `ADMIN` and `OWNER`

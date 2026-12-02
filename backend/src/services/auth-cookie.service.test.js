@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   clearCustomerAuthCookie,
+  clearPlatformAdminAuthCookie,
   createCookieOriginGuard,
   getRequestCookie,
+  setPlatformAdminAuthCookie,
   setStaffAuthCookie
 } from "./auth-cookie.service.js";
 
@@ -39,6 +41,42 @@ test("auth cookies are HttpOnly, SameSite Lax, and Secure outside local/test env
     assert.equal(options.secure, true);
     assert.equal(options.sameSite, "lax");
     assert.equal(options.path, "/api");
+  }
+});
+
+test("platform admin cookie is strict, route-scoped, HttpOnly, and Secure in production", () => {
+  const originalEnvironment = process.env.NODE_ENV;
+  const calls = [];
+  const response = {
+    cookie(name, value, options) {
+      calls.push({ method: "cookie", name, value, options });
+      return this;
+    },
+    clearCookie(name, options) {
+      calls.push({ method: "clearCookie", name, options });
+      return this;
+    }
+  };
+
+  try {
+    process.env.NODE_ENV = "production";
+    setPlatformAdminAuthCookie(response, "platform-jwt");
+    clearPlatformAdminAuthCookie(response);
+  } finally {
+    if (originalEnvironment === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = originalEnvironment;
+  }
+
+  assert.deepEqual(calls.map(({ method, name }) => [method, name]), [
+    ["cookie", "auron_platform_admin_session"],
+    ["clearCookie", "auron_platform_admin_session"]
+  ]);
+  for (const { options } of calls) {
+    assert.equal(options.httpOnly, true);
+    assert.equal(options.secure, true);
+    assert.equal(options.sameSite, "strict");
+    assert.equal(options.path, "/api/platform-admin");
+    assert.equal(options.maxAge, 15 * 60 * 1000);
   }
 });
 
@@ -85,6 +123,10 @@ test("cookie origin guard rejects foreign and origin-less cookie mutations", () 
   assert.equal(invoke({
     origin: undefined,
     headers: { cookie: "auron_customer_session=customer-jwt" }
+  }).status, 403);
+  assert.equal(invoke({
+    origin: undefined,
+    headers: { cookie: "auron_platform_admin_session=platform-jwt" }
   }).status, 403);
   assert.equal(invoke({
     origin: "https://app.example.test",

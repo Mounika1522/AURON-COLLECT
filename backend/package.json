@@ -10,11 +10,14 @@
     "dev": "nodemon --exec \"node --env-file=.env.local\" src/index.js",
     "test": "node --env-file=.env.local --test",
     "test:dashboard": "node --test src/services/dashboard-metrics.service.test.js src/services/dashboard-filters.service.test.js src/services/dashboard-access.service.test.js src/services/admin-notification.service.test.js src/middleware/dashboard-access.middleware.test.js",
-    "test:auth": "node --test src/controllers/auth.integration.test.js",
+    "test:auth": "node --env-file=.env.local --test src/controllers/auth.integration.test.js",
     "test:receipts": "node --env-file=.env.local --test src/services/customer-subscription.service.test.js src/services/customer-subscription-receipt.service.test.js src/controllers/customer-subscription-receipt.integration.test.js",
     "test:safety": "node --test src/config/runtime-safety.test.js",
     "test:portal": "node --test src/controllers/customer-portal.integration.test.js",
     "test:customer-plans": "node --test src/services/customer-subscription-plan.service.test.js src/controllers/customer-subscription-plan.integration.test.js",
+    "test:platform-admin": "node --test src/services/platform-admin-crypto.service.test.js src/services/platform-admin-permissions.test.js src/services/platform-admin-audit.service.test.js src/controllers/platform-admin-auth.controller.test.js src/controllers/subscription.controller.test.js src/middleware/platform-admin-auth.middleware.test.js src/middleware/customer-auth.middleware.regression.test.js scripts/provision-platform-admin.test.js",
+    "test:platform-admin-organisations": "node --test src/controllers/platform-admin-organisations.controller.test.js src/routes/platform-admin-organisations.routes.test.js src/controllers/auth.controller.test.js src/controllers/customer-auth.controller.suspension.test.js src/middleware/auth.middleware.suspension.test.js src/middleware/customer-auth.middleware.suspension.test.js src/middleware/customer-auth.middleware.regression.test.js src/middleware/platform-admin-auth.middleware.test.js",
+    "platform-admin:provision": "node --env-file=.env.local scripts/provision-platform-admin.js",
     "test:billing": "node --test src/services/razorpay.service.test.js src/services/official-subscription-plans.test.js src/services/subscription-billing.service.test.js src/services/subscription-limits.service.test.js src/services/customer-subscription.service.test.js src/services/customer-subscription-receipt.service.test.js src/services/customer-assistant.service.test.js src/services/subscription-auto-renewal.service.test.js src/services/subscription-auto-renewal.scheduler.test.js src/controllers/subscription-billing-webhook.service.test.js src/controllers/customer-billing-pdf.test.js"
   },
   "dependencies": {

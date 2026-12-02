@@ -27,6 +27,7 @@ const authCookieFrom = (response, name) => {
 test("staff login validates passwords, JWT claims, roles, and profile isolation", async () => {
   const database = new URL(process.env.DATABASE_URL || "");
   const databaseName = decodeURIComponent(database.pathname.replace(/^\/+/, ""));
+  assert.ok(["postgres:", "postgresql:"].includes(database.protocol), "integration tests require PostgreSQL");
   assert.equal(database.hostname, "localhost", "integration tests require the local development database");
   assert.equal(database.port, "5432", "integration tests require the local development database");
   assert.equal(databaseName, "auron_collect_app_dev", "integration tests require the development database");
@@ -152,6 +153,7 @@ test("staff login validates passwords, JWT claims, roles, and profile isolation"
 test("staff password changes validate input, affect only the authenticated user, and revoke prior tokens", async () => {
   const database = new URL(process.env.DATABASE_URL || "");
   const databaseName = decodeURIComponent(database.pathname.replace(/^\/+/, ""));
+  assert.ok(["postgres:", "postgresql:"].includes(database.protocol), "password tests require PostgreSQL");
   assert.equal(database.hostname, "localhost", "password tests require the local development database");
   assert.equal(database.port, "5432", "password tests require the local development database");
   assert.equal(databaseName, "auron_collect_app_dev", "password tests require the development database");

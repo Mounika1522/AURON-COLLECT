@@ -5,12 +5,14 @@ import {
   projectSubscriptionPlanForCatalog
 } from "../services/official-subscription-plans.js";
 import { getRazorpayConfigurationStatus } from "../services/razorpay.service.js";
+import { writePlatformAuditLog } from "../services/platform-admin-audit.service.js";
+import { hasPlatformAdminPermission } from "../services/platform-admin-permissions.js";
 
 const isPlatformAdmin = (req, res) => {
-  if (req.user.role !== "SUPER_ADMIN") {
+  if (!hasPlatformAdminPermission(req.platformAdmin, "plans.manage")) {
     res.status(403).json({
       success: false,
-      message: "Only platform administrators can configure subscription plans"
+      message: "Platform Admin plan-management permission is required."
     });
     return false;
   }
@@ -126,14 +128,12 @@ export const createSubscriptionPlan = async (req, res) => {
           limitsStatus: "PENDING_APPROVAL"
         }
       });
-      await tx.auditLog.create({
-        data: {
-          actorUserId: req.user.userId,
-          action: "SUBSCRIPTION_PLAN_CREATED",
-          entityType: "SUBSCRIPTION_PLAN",
-          entityId: created.id,
-          metadata: { planCode: created.code }
-        }
+      await writePlatformAuditLog(tx, {
+        platformAdminId: req.platformAdmin.id,
+        action: "SUBSCRIPTION_PLAN_CREATED",
+        entityType: "SUBSCRIPTION_PLAN",
+        entityId: created.id,
+        metadata: { planCode: created.code }
       });
       return created;
     });
@@ -203,16 +203,14 @@ export const updatePlanConfiguration = async (req, res) => {
         where: { id: current.id },
         data
       });
-      await tx.auditLog.create({
-        data: {
-          actorUserId: req.user.userId,
-          action: "SUBSCRIPTION_PLAN_PROPOSAL_UPDATED",
-          entityType: "SUBSCRIPTION_PLAN",
-          entityId: updated.id,
-          metadata: {
-            planCode: updated.code,
-            changedFields: submittedFields
-          }
+      await writePlatformAuditLog(tx, {
+        platformAdminId: req.platformAdmin.id,
+        action: "SUBSCRIPTION_PLAN_PROPOSAL_UPDATED",
+        entityType: "SUBSCRIPTION_PLAN",
+        entityId: updated.id,
+        metadata: {
+          planCode: updated.code,
+          changedFields: submittedFields
         }
       });
       return updated;
@@ -275,7 +273,7 @@ export const approvePlanConfiguration = async (req, res) => {
         data.pricingStatus = "APPROVED";
         data.pricingProposalStatus = "APPROVED";
         data.pricingApprovedAt = new Date();
-        data.pricingApprovedBy = req.user.userId;
+        data.pricingApprovedBy = req.platformAdmin.id;
       }
       if (limitsApproved === true) {
         data.maxUsers = current.proposedMaxUsers;
@@ -284,7 +282,7 @@ export const approvePlanConfiguration = async (req, res) => {
         data.limitsStatus = "APPROVED";
         data.limitsProposalStatus = "APPROVED";
         data.limitsApprovedAt = new Date();
-        data.limitsApprovedBy = req.user.userId;
+        data.limitsApprovedBy = req.platformAdmin.id;
       }
 
       const updated = await tx.subscriptionPlan.update({
@@ -304,18 +302,16 @@ export const approvePlanConfiguration = async (req, res) => {
             )
         }
       });
-      await tx.auditLog.create({
-        data: {
-          actorUserId: req.user.userId,
-          action: "SUBSCRIPTION_PLAN_APPROVED",
-          entityType: "SUBSCRIPTION_PLAN",
-          entityId: updated.id,
-          metadata: {
-            planCode: updated.code,
-            pricingApproved: pricingApproved === true,
-            limitsApproved: limitsApproved === true,
-            purchasable: updated.isActive
-          }
+      await writePlatformAuditLog(tx, {
+        platformAdminId: req.platformAdmin.id,
+        action: "SUBSCRIPTION_PLAN_APPROVED",
+        entityType: "SUBSCRIPTION_PLAN",
+        entityId: updated.id,
+        metadata: {
+          planCode: updated.code,
+          pricingApproved: pricingApproved === true,
+          limitsApproved: limitsApproved === true,
+          purchasable: updated.isActive
         }
       });
       return updated;
