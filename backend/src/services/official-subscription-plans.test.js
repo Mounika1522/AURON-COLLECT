@@ -17,6 +17,18 @@ test("official plan codes, names and monthly prices are fixed in the backend cat
   assert.equal(getOfficialSubscriptionPlan("GROWTH").monthlyPrice, "2499.00");
   assert.equal(getOfficialSubscriptionPlan("BUSINESS").monthlyPrice, "5999.00");
   assert.equal(getOfficialSubscriptionPlan("ENTERPRISE").monthlyPrice, null);
+  assert.deepEqual(
+    getOfficialSubscriptionPlan("GROWTH").features,
+    [
+      "Excel imports",
+      "Partial allocation",
+      "Task assignment",
+      "Payment promises",
+      "Reminder templates",
+      "Statements",
+      "Advanced ageing",
+    ],
+  );
 });
 
 test("catalog projection fixes official monthly prices without changing approval or limit records", () => {
@@ -42,6 +54,13 @@ test("catalog projection fixes official monthly prices without changing approval
   assert.equal(projected.pricingStatus, "PENDING_APPROVAL");
   assert.equal(projected.limitsStatus, "PENDING_APPROVAL");
   assert.equal(projected.maxUsers, null);
+  assert.deepEqual(projected.features, [
+    "Customer management",
+    "Basic invoice tracking",
+    "Manual receipts",
+    "Basic ageing",
+    "Dashboard",
+  ]);
   assert.equal(pendingStarter.monthlyPrice, null);
 });
 

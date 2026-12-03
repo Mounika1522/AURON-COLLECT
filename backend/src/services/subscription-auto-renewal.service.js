@@ -61,6 +61,17 @@ export const buildRecurringPaymentRequest = ({
   notes
 });
 
+export const getSubscriptionRenewalPrice = (subscription, officialPlanPrice) => {
+  const value = subscription?.billingAmount ?? officialPlanPrice ??
+    (subscription?.billingCycle === "YEARLY"
+      ? subscription?.plan?.yearlyPrice
+      : subscription?.plan?.monthlyPrice);
+  if (value == null || Number(value) <= 0) {
+    throw new Error("The subscription no longer has an approved renewal price.");
+  }
+  return value;
+};
+
 export const getRenewalFailureState = (attempts, now = new Date()) => {
   if (!Number.isInteger(attempts) || attempts < 1) {
     throw new TypeError("Renewal attempts must be a positive integer.");

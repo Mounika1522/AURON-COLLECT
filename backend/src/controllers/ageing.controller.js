@@ -11,9 +11,9 @@ import {
   getDashboardDataAccess,
 } from "../services/dashboard-access.service.js";
 import {
-  loadBrandedOrganisationName,
   renderBrandedPdf
 } from "../services/branded-pdf.service.js";
+import { loadOrganisationDocumentBranding } from "../services/organisation-document-branding.service.js";
 
 export const getAgeingReport = async (req, res) => {
   try {
@@ -79,9 +79,10 @@ export const getAgeingReport = async (req, res) => {
         label: `${currencySummary.currency} outstanding`,
         value: `${currencySummary.currency} ${currencySummary.totalOutstanding}`
       }));
-      const organisationName = await loadBrandedOrganisationName(organisationId);
+      const branding = await loadOrganisationDocumentBranding(organisationId);
       const pdf = await renderBrandedPdf({
-        organisationName,
+        organisationName: branding.organisationName,
+        branding,
         title: "Receivables Ageing Report",
         period: `As of ${asOfDate}${filters.fromDate || filters.toDate
           ? ` · Invoice date filters: ${filters.fromDate?.toISOString().slice(0, 10) || "any"} to ${filters.toDate?.toISOString().slice(0, 10) || "any"}`

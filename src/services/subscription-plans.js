@@ -73,6 +73,9 @@ const OFFICIAL_PLAN_RANK = Object.freeze({
   BUSINESS: 2,
   ENTERPRISE: 3
 });
+const OFFICIAL_PLAN_CODES = new Set(
+  OFFICIAL_SAAS_PLANS.map((plan) => plan.code)
+);
 
 export const getOfficialPlanChangeAction = (targetPlanCode, currentPlanCode) => {
   if (!currentPlanCode) return 'Subscribe';
@@ -93,8 +96,9 @@ export const getApprovedSubscriptionBillingCycles = (plans) => [
   { value: 'MONTHLY', label: 'Monthly' },
   ...((Array.isArray(plans) ? plans : []).some(
     (plan) =>
-      OFFICIAL_SAAS_PLANS.some((officialPlan) => officialPlan.code === plan?.code) &&
+      !OFFICIAL_PLAN_CODES.has(plan?.code) &&
       isApprovedActivePlan(plan) &&
+      plan.currency === 'INR' &&
       Number(plan.yearlyPrice) > 0
   )
     ? [{ value: 'YEARLY', label: 'Annual' }]
@@ -134,6 +138,57 @@ export const canCheckoutOfficialPlan = (
   if (!Number.isFinite(price) || price <= 0) return false;
 
   return billingCycle !== 'MONTHLY' || price === officialPlan.monthlyPrice;
+};
+
+export const canCheckoutPublishedPlan = (plan, backendPlan, billingCycle) => {
+  if (!plan || !backendPlan || backendPlan.code !== plan.code) return false;
+
+  const officialPlan = OFFICIAL_SAAS_PLANS.find(
+    (candidate) => candidate.code === plan.code
+  );
+  if (officialPlan) {
+    return canCheckoutOfficialPlan(officialPlan, backendPlan, billingCycle);
+  }
+
+  if (!isApprovedActivePlan(backendPlan) || backendPlan.currency !== 'INR') {
+    return false;
+  }
+
+  const price =
+    billingCycle === 'YEARLY'
+      ? Number(backendPlan.yearlyPrice)
+      : billingCycle === 'MONTHLY'
+        ? Number(backendPlan.monthlyPrice)
+        : NaN;
+  return Number.isFinite(price) && price > 0;
+};
+
+export const getSubscriptionCatalogPlans = (plans) => {
+  const backendPlans = Array.isArray(plans) ? plans : [];
+  const officialPlans = OFFICIAL_SAAS_PLANS.map((plan) => ({
+    plan,
+    backendPlan: backendPlans.find((candidate) => candidate?.code === plan.code) || null,
+    isOfficial: true
+  }));
+  const publishedCustomPlans = backendPlans
+    .filter((plan) =>
+      plan &&
+      !OFFICIAL_PLAN_CODES.has(plan.code) &&
+      isApprovedActivePlan(plan) &&
+      plan.currency === 'INR'
+    )
+    .map((backendPlan) => ({
+      plan: {
+        code: backendPlan.code,
+        name: backendPlan.name,
+        description: backendPlan.description,
+        features: Array.isArray(backendPlan.features) ? backendPlan.features : []
+      },
+      backendPlan,
+      isOfficial: false
+    }));
+
+  return [...officialPlans, ...publishedCustomPlans];
 };
 
 export const getOfficialMonthlyPriceLabel = (plan) => {

@@ -18,6 +18,7 @@ import {
   hashRecoveryCode,
 } from "../services/platform-admin-crypto.service.js";
 import { getPlatformAdminPermissions } from "../services/platform-admin-permissions.js";
+import { writePlatformAuditLog } from "../services/platform-admin-audit.service.js";
 import {
   createPlatformAdminSessionIdentifier,
   getPlatformAdminSigningSecret,
@@ -25,13 +26,13 @@ import {
   issuePlatformAdminMfaSetupToken,
   issuePlatformAdminSessionToken,
   normalizePlatformAdminEmail,
+  PLATFORM_ADMIN_ACCOUNT_LOCKOUT_MS,
+  PLATFORM_ADMIN_LOGIN_FAILURE_LIMIT,
   PLATFORM_ADMIN_SESSION_TTL_MS,
   PLATFORM_ADMIN_SETUP_TTL_MS,
   verifyPlatformAdminToken,
 } from "../services/platform-admin-auth.service.js";
 
-const MAX_FAILED_LOGIN_ATTEMPTS = 5;
-const ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000;
 const validEmail = (email) =>
   email.length <= 254 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const dummyPasswordHash = bcrypt.hash(
@@ -97,8 +98,8 @@ const recordFailedLoginAttempt = async (adminId) => {
       data: {
         failedLoginAttempts,
         lockedUntil:
-          failedLoginAttempts >= MAX_FAILED_LOGIN_ATTEMPTS
-            ? new Date(now.getTime() + ACCOUNT_LOCKOUT_MS)
+          failedLoginAttempts >= PLATFORM_ADMIN_LOGIN_FAILURE_LIMIT
+            ? new Date(now.getTime() + PLATFORM_ADMIN_ACCOUNT_LOCKOUT_MS)
             : null,
       },
     });
@@ -493,6 +494,13 @@ export const regeneratePlatformAdminRecoveryCodes = async (req, res) => {
           platformAdminId: req.platformAdmin.id,
           codeHash: hashRecoveryCode(codeValue),
         })),
+      });
+      await writePlatformAuditLog(tx, {
+        platformAdminId: req.platformAdmin.id,
+        action: "PLATFORM_ADMIN_RECOVERY_CODES_REGENERATED",
+        entityType: "PLATFORM_ADMIN_SECURITY",
+        entityId: req.platformAdmin.id,
+        metadata: { recoveryCodesIssued: recoveryCodes.length },
       });
     });
     return res.status(200).json({ success: true, recoveryCodes });

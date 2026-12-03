@@ -3,11 +3,11 @@ import { CheckCircle2 } from 'lucide-react';
 import {
   canAccessOrganizationBillingPortal,
   canViewOrganizationBillingPlans,
-  canCheckoutOfficialPlan,
+  canCheckoutPublishedPlan,
   getOfficialPlanChangeAction,
   getApprovedSubscriptionBillingCycles,
   getOfficialMonthlyPriceLabel,
-  OFFICIAL_SAAS_PLANS,
+  getSubscriptionCatalogPlans,
 } from '../services/subscription-plans';
 
 const formatINR = (value) =>
@@ -50,16 +50,17 @@ export default function OrganizationSubscriptionPlans({
   const activeBillingCycle = billingCycles.some((cycle) => cycle.value === billingCycle)
     ? billingCycle
     : 'MONTHLY';
+  const catalogPlans = getSubscriptionCatalogPlans(backendPlans);
 
   return (
     <section className="space-y-6" aria-labelledby="organization-plans-title">
       <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <h1 id="organization-plans-title" className="text-2xl font-extrabold">
-            Organization Subscription Plans
+            Plans &amp; Upgrade
           </h1>
           <p className={`mt-2 max-w-3xl text-sm ${textMuted}`}>
-            Plans for your organization’s AURON COLLECT SaaS account. These are separate from customer loan repayments and payment transactions.
+            Review plans published by Alpha Auron and choose a plan for your organization. Customer invoices and payments remain in the Customers area.
           </p>
         </div>
         {billingCycles.length > 1 ? (
@@ -88,8 +89,17 @@ export default function OrganizationSubscriptionPlans({
 
       {canManageBilling ? (
         <div className={`rounded-xl border border-[#E50914]/30 p-4 text-xs ${bgCard}`}>
-          <span className="font-bold">Current organization plan: </span>
-          {currentSubscription?.plan?.name || 'No active subscription'}
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+            <span className="font-bold">Current organization plan:</span>
+            <span>{currentSubscription?.plan?.name || 'No active subscription'}</span>
+            <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${
+              currentSubscription?.status === 'ACTIVE'
+                ? 'bg-emerald-500/10 text-emerald-600'
+                : 'bg-amber-500/10 text-amber-600'
+            }`}>
+              {currentSubscription?.status || 'NOT SUBSCRIBED'}
+            </span>
+          </div>
           <span className={`mt-1 block ${textMuted}`}>
             {billingConfiguration?.available
               ? `Checkout uses Razorpay ${
@@ -160,26 +170,35 @@ export default function OrganizationSubscriptionPlans({
         </div>
       )}
 
+      {catalogPlans.length > 0 ? (
       <div className="grid grid-cols-1 items-stretch gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {OFFICIAL_SAAS_PLANS.map((plan) => {
-          const backendPlan = backendPlans.find((candidate) => candidate?.code === plan.code);
+        {catalogPlans.map(({ plan, backendPlan, isOfficial }) => {
           const limitsApproved = backendPlan?.limitsStatus === 'APPROVED';
-          const hasApprovedAnnualPrice = canCheckoutOfficialPlan(
+          const hasApprovedAnnualPrice = canCheckoutPublishedPlan(
             plan,
             backendPlan,
             'YEARLY'
           );
           const isCheckoutAvailable =
             canManageBilling &&
-            canCheckoutOfficialPlan(plan, backendPlan, activeBillingCycle) &&
+            canCheckoutPublishedPlan(plan, backendPlan, activeBillingCycle) &&
             billingConfiguration?.available === true;
           const isEnterprise = plan.code === 'ENTERPRISE';
           const isCurrent = currentSubscription?.plan?.code === plan.code;
-          const changeAction = getOfficialPlanChangeAction(
-            plan.code,
-            currentSubscription?.plan?.code
-          );
-          const monthlyPrice = getOfficialMonthlyPriceLabel(plan);
+          const changeAction = isOfficial
+            ? getOfficialPlanChangeAction(plan.code, currentSubscription?.plan?.code)
+            : currentSubscription ? 'Change plan' : 'Subscribe';
+          const monthlyPrice = isOfficial
+            ? getOfficialMonthlyPriceLabel(plan)
+            : Number(backendPlan?.monthlyPrice) > 0
+              ? formatINR(backendPlan.monthlyPrice)
+              : null;
+          const selectedPrice = activeBillingCycle === 'YEARLY'
+            ? backendPlan?.yearlyPrice
+            : backendPlan?.monthlyPrice;
+          const selectedPriceLabel = Number(selectedPrice) > 0
+            ? `${formatINR(selectedPrice)} / ${activeBillingCycle === 'YEARLY' ? 'year' : 'month'}`
+            : 'Pricing unavailable for this cycle';
           const limitText = (value, label) => {
             if (!limitsApproved) return 'Not configured/approved';
             if (value == null) return `Unlimited ${label}`;
@@ -213,7 +232,9 @@ export default function OrganizationSubscriptionPlans({
               <h2 className="mt-4 text-xl font-extrabold">
                 {isEnterprise
                   ? 'Custom pricing'
-                  : `${monthlyPrice} / month`}
+                  : isOfficial
+                    ? `${monthlyPrice} / month`
+                    : selectedPriceLabel}
               </h2>
               <p className={`mt-2 text-xs ${textMuted}`}>
                 Selected billing cycle: {activeBillingCycle === 'YEARLY' ? 'Annual' : 'Monthly'}
@@ -295,10 +316,15 @@ export default function OrganizationSubscriptionPlans({
           );
         })}
       </div>
+      ) : (
+        <p className={`rounded-xl border p-5 text-sm ${bgCard} ${textMuted}`} role="status">
+          No subscription plans are currently available.
+        </p>
+      )}
 
       {canManageBilling && !isLoading && !backendPlans.length && (
         <p className={`text-xs ${textMuted}`} role="status">
-          The backend returned no built-in plan records. The official plans remain visible, but checkout requires the predefined plan records and valid Razorpay configuration.
+          Official plans are shown for reference, but checkout requires their predefined backend records and valid Razorpay configuration.
         </p>
       )}
     </section>

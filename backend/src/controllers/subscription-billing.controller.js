@@ -1,4 +1,3 @@
-import PDFDocument from "pdfkit";
 import prisma from "../config/prisma.js";
 import {
   assertRazorpayConfiguration,
@@ -17,7 +16,11 @@ import {
   getOrganizationSubscriptionReceiptPdf,
   sendOrganizationSubscriptionReceiptEmail
 } from "../services/organization-subscription-receipt.service.js";
+import {
+  disableOrganizationAutoRenew as disableOrganizationAutoRenewLifecycle,
+} from "../services/organization-subscription-auto-renewal.service.js";
 import { atAsiaKolkataRenewalTime } from "../services/subscription-auto-renewal.service.js";
+import { renderSubscriptionBillingInvoicePdf } from "../services/subscription-billing-invoice-pdf.service.js";
 
 const isOrganisationAdmin = (req, res) => {
   if (!["ADMIN", "OWNER"].includes(req.user.role)) {
@@ -364,33 +367,6 @@ export const getBillingHistory = async (req, res) => {
   }
 };
 
-const renderInvoicePdf = (invoice) =>
-  new Promise((resolve, reject) => {
-    const doc = new PDFDocument({ size: "A4", margin: 56 });
-    const chunks = [];
-    doc.on("data", (chunk) => chunks.push(chunk));
-    doc.on("error", reject);
-    doc.on("end", () => resolve(Buffer.concat(chunks)));
-
-    doc.fontSize(20).text("Auron Collect", { continued: false });
-    doc.moveDown(0.5).fontSize(16).text("Subscription invoice");
-    doc.moveDown();
-    doc.fontSize(10).text(`Billed to: ${invoice.organisation.name}`);
-    doc.fontSize(10).text(`Invoice number: ${invoice.invoiceNumber}`);
-    doc.text(`Invoice date: ${invoice.createdAt.toISOString().slice(0, 10)}`);
-    doc.text(`Plan: ${invoice.planName}`);
-    doc.text(`Billing cycle: ${invoice.billingCycle.toLowerCase()}`);
-    doc.text(
-      `Service period: ${invoice.periodStart.toISOString().slice(0, 10)} to ${invoice.periodEnd.toISOString().slice(0, 10)}`
-    );
-    doc.moveDown();
-    doc.text(`Amount charged: ${invoice.currency} ${invoice.amount.toFixed(2)}`);
-    doc.moveDown(0.5).fontSize(9).text(
-      "No tax calculation is included; the amount shown is the amount charged."
-    );
-    doc.end();
-  });
-
 export const downloadBillingInvoice = async (req, res) => {
   if (!isOrganisationAdmin(req, res)) return;
   try {
@@ -408,7 +384,7 @@ export const downloadBillingInvoice = async (req, res) => {
       });
     }
 
-    const pdf = await renderInvoicePdf(invoice);
+    const pdf = await renderSubscriptionBillingInvoicePdf(invoice);
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
@@ -805,34 +781,24 @@ export const enableOrganizationAutoRenew = async (req, res) => {
 export const disableOrganizationAutoRenew = async (req, res) => {
   if (!isOrganisationAdmin(req, res)) return;
   try {
-    const result = await prisma.subscription.updateMany({
-      where: {
-        id: req.params.id,
-        organisationId: req.user.organisationId,
-        status: { in: ["ACTIVE", "SCHEDULED", "PAST_DUE"] }
-      },
-      data: {
-        autoRenew: false,
-        autoRenewRequested: false,
-        nextRenewalDate: null,
-        lastRenewalStatus: "DISABLED"
-      }
+    const result = await disableOrganizationAutoRenewLifecycle({
+      db: prisma,
+      subscriptionId: req.params.id,
+      organisationId: req.user.organisationId,
+      actorUserId: req.user.userId,
     });
-    if (result.count !== 1) {
+    if (result.status === "NOT_FOUND") {
       return res.status(404).json({
         success: false,
         message: "The organization subscription was not found."
       });
     }
-    await prisma.auditLog.create({
-      data: {
-        organisationId: req.user.organisationId,
-        actorUserId: req.user.userId,
-        action: "ORGANIZATION_SUBSCRIPTION_AUTO_RENEW_DISABLED",
-        entityType: "Subscription",
-        entityId: req.params.id
-      }
-    });
+    if (result.status === "CONFLICT") {
+      return res.status(409).json({
+        success: false,
+        message: "The organization subscription changed. Refresh and try again."
+      });
+    }
     return res.status(200).json({
       success: true,
       autoRenew: false,

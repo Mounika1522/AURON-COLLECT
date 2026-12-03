@@ -54,6 +54,7 @@ test("platform permission middleware accepts an explicitly granted permission", 
 
 test("organisation detail and lifecycle permissions are independently denied by default", () => {
   for (const permission of [
+    "dashboard.read",
     "organisations.read",
     "organisations.manage",
     "users.read",

@@ -25,9 +25,6 @@ const formatCurrency = (value, currency = "INR") => {
   }
 };
 
-const filenameFromDisposition = (headers) =>
-  headers?.get("content-disposition")?.match(/filename="([^"]+)"/i)?.[1];
-
 const formatDate = (value) => {
   if (!value) return "—";
   const date = new Date(value);
@@ -37,27 +34,6 @@ const formatDate = (value) => {
 };
 
 const amountFor = (value, currency) => formatCurrency(value, currency || "INR");
-
-const subscriptionCycles = [
-  { value: "MONTHLY", label: "Monthly", price: "monthlyPrice" },
-  { value: "QUARTERLY", label: "Quarterly", price: "quarterlyPrice" },
-  { value: "HALF_YEARLY", label: "Half-yearly", price: "halfYearlyPrice" },
-  { value: "YEARLY", label: "Yearly", price: "yearlyPrice" }
-];
-const formatBillingCycle = (cycle) =>
-  subscriptionCycles.find(({ value }) => value === cycle)?.label || cycle;
-
-const loadRazorpayCheckout = () => {
-  if (window.Razorpay) return Promise.resolve();
-  return new Promise((resolve, reject) => {
-    const script = document.createElement("script");
-    script.src = "https://checkout.razorpay.com/v1/checkout.js";
-    script.async = true;
-    script.onload = () => resolve();
-    script.onerror = () => reject(new Error("Razorpay Checkout could not be loaded."));
-    document.body.appendChild(script);
-  });
-};
 
 export default function CustomerPortal({
   user,
@@ -76,21 +52,6 @@ export default function CustomerPortal({
   const [invoices, setInvoices] = useState([]);
   const [receipts, setReceipts] = useState([]);
   const [notifications, setNotifications] = useState([]);
-  const [subscriptionData, setSubscriptionData] = useState({
-    plans: [],
-    subscriptions: [],
-    payments: [],
-    checkoutEnabled: false,
-    checkoutUnavailableMessage: ""
-  });
-  const [subscriptionBilling, setSubscriptionBilling] = useState({
-    invoices: [],
-    receipts: []
-  });
-  const [billingCycle, setBillingCycle] = useState("MONTHLY");
-  const [autoRenewForNextCheckout, setAutoRenewForNextCheckout] = useState(false);
-  const [renewalPhone, setRenewalPhone] = useState("");
-  const [checkoutStatus, setCheckoutStatus] = useState("");
   const [profile, setProfile] = useState(null);
   const receiptDownloadRequested = useRef(false);
   const [loading, setLoading] = useState(true);
@@ -109,24 +70,20 @@ export default function CustomerPortal({
   );
 
   const fetchPortalData = useCallback(async () => {
-      const [dashboardResponse, invoiceResponse, receiptResponse, notificationResponse, profileResponse, subscriptionResponse, subscriptionBillingResponse] =
+      const [dashboardResponse, invoiceResponse, receiptResponse, notificationResponse, profileResponse] =
         await Promise.all([
           request("/api/customer-portal/dashboard"),
           request("/api/customer-portal/invoices"),
           request("/api/customer-portal/receipts"),
           request("/api/customer-portal/notifications"),
-          request("/api/customer-portal/profile"),
-          request("/api/customer-portal/subscriptions"),
-          request("/api/customer-portal/subscriptions/billing")
+          request("/api/customer-portal/profile")
         ]);
       return {
         dashboard: dashboardResponse.dashboard,
         invoices: invoiceResponse.invoices || [],
         receipts: receiptResponse.receipts || [],
         notifications: notificationResponse.notifications || [],
-        profile: profileResponse.profile,
-        subscriptionData: subscriptionResponse,
-        subscriptionBilling: subscriptionBillingResponse
+        profile: profileResponse.profile
       };
   }, [request]);
 
@@ -138,18 +95,6 @@ export default function CustomerPortal({
     setProfile(data.profile);
     setProfileName(data.profile?.fullName || "");
     setProfileTimeZone(data.profile?.timeZone || "Asia/Kolkata");
-    setRenewalPhone(data.profile?.customer?.phone || "");
-    setSubscriptionData({
-      plans: data.subscriptionData?.plans || [],
-      subscriptions: data.subscriptionData?.subscriptions || [],
-      payments: data.subscriptionData?.payments || [],
-      checkoutEnabled: Boolean(data.subscriptionData?.checkoutEnabled),
-      checkoutUnavailableMessage: data.subscriptionData?.checkoutUnavailableMessage || ""
-    });
-    setSubscriptionBilling({
-      invoices: data.subscriptionBilling?.invoices || [],
-      receipts: data.subscriptionBilling?.receipts || []
-    });
   }, []);
 
   const handleLoadError = useCallback((requestError) => {
@@ -219,45 +164,6 @@ export default function CustomerPortal({
     }
   };
 
-  const downloadSubscriptionDocument = async (type, item) => {
-    const path = type === "invoice"
-      ? `/api/customer-portal/subscriptions/invoices/${encodeURIComponent(item.id)}/pdf`
-      : type === "receipt"
-        ? `/api/customer-portal/subscriptions/receipts/${encodeURIComponent(item.id)}/pdf`
-        : type === "payment"
-          ? `/api/customer-portal/subscriptions/payments/${encodeURIComponent(item.id)}/pdf`
-          : "/api/customer-portal/subscriptions/billing-history/pdf";
-    const name = type === "invoice"
-      ? item.invoiceNumber
-      : type === "receipt"
-        ? item.receiptNumber
-        : type === "payment"
-          ? `transaction-${item.id}`
-          : "subscription-payment-history";
-    setBusy(true);
-    setError("");
-    try {
-      const download = await apiDownload(path, {
-        includeResponse: type === "receipt"
-      });
-      const blob = type === "receipt" ? download.blob : download;
-      const url = URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = filenameFromDisposition(download.headers) ||
-        `${String(name || type).replace(/[^a-zA-Z0-9._-]/g, "_")}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "The billing document could not be downloaded.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
   const downloadReceipt = useCallback(async (receipt) => {
     setBusy(true);
     setError("");
@@ -303,131 +209,6 @@ export default function CustomerPortal({
     );
     void Promise.resolve().then(() => downloadReceipt(receipt));
   }, [downloadReceipt, loading, receipts, requestedReceiptId]);
-
-  const refreshPortalData = async () => {
-    try {
-      applyPortalData(await fetchPortalData());
-    } catch (requestError) {
-      handleLoadError(requestError);
-    }
-  };
-
-  const startSubscriptionCheckout = async (plan) => {
-    if (!subscriptionData.checkoutEnabled) {
-      setError(subscriptionData.checkoutUnavailableMessage || "Razorpay Test Mode checkout is not enabled.");
-      return;
-    }
-    setBusy(true);
-    setError("");
-    setCheckoutStatus("");
-    try {
-      await loadRazorpayCheckout();
-      const order = await request("/api/customer-portal/subscriptions/checkout", {
-        method: "POST",
-        headers: { "Idempotency-Key": window.crypto.randomUUID() },
-        body: JSON.stringify({
-          planId: plan.id,
-          billingCycle,
-          autoRenew:
-            autoRenewForNextCheckout ||
-            Boolean(currentSubscription?.autoRenewRequested),
-          contact: renewalPhone
-        })
-      });
-      if (order.alreadyPaid) {
-        setCheckoutStatus("This subscription payment is already confirmed.");
-        await refreshPortalData();
-        setBusy(false);
-        return;
-      }
-
-      const checkout = new window.Razorpay({
-        key: order.keyId,
-        order_id: order.orderId,
-        ...(order.autoRenewRequested
-          ? { customer_id: order.customerId, recurring: true, method: "card" }
-          : {}),
-        amount: order.amount,
-        currency: order.currency,
-        name: "Auron Collect",
-        description: `${plan.name} ${billingCycle.toLowerCase()} subscription`,
-        prefill: order.customer,
-        theme: { color: "#E50914" },
-        handler: async (paymentResponse) => {
-          setCheckoutStatus("Payment received. Verifying securely with the server...");
-          try {
-            const verification = await request("/api/customer-portal/subscriptions/verify", {
-              method: "POST",
-              body: JSON.stringify(paymentResponse)
-            });
-            setCheckoutStatus(
-              verification.status === "PENDING"
-                ? "Payment is pending provider confirmation. Refresh shortly to check its status."
-                : "Payment verified. Your subscription information has been updated."
-            );
-            await refreshPortalData();
-          } catch (verificationError) {
-            if (verificationError.status === 401) onSessionExpired();
-            else setError(verificationError.message || "Payment verification could not be completed.");
-          } finally {
-            setBusy(false);
-          }
-        },
-        modal: {
-          ondismiss: () => setBusy(false)
-        }
-      });
-      checkout.on("payment.failed", (paymentError) => {
-        setBusy(false);
-        setError(paymentError.error?.description || "Payment was not completed.");
-      });
-      checkout.open();
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "Unable to start subscription checkout.");
-      setBusy(false);
-    }
-  };
-
-  const cancelSubscription = async (subscription) => {
-    setBusy(true);
-    setError("");
-    setCheckoutStatus("");
-    try {
-      const response = await request(
-        `/api/customer-portal/subscriptions/${encodeURIComponent(subscription.id)}/cancel`,
-        { method: "POST", body: JSON.stringify({}) }
-      );
-      setCheckoutStatus(response.message);
-      await refreshPortalData();
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "Unable to update your subscription.");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const setCustomerSubscriptionAutoRenew = async (subscription, enabled) => {
-    setBusy(true);
-    setError("");
-    setCheckoutStatus("");
-    try {
-      const action = enabled ? "enable" : "disable";
-      const response = await request(
-        `/api/customer-portal/subscriptions/${encodeURIComponent(subscription.id)}/${action}-auto-renew`,
-        { method: "POST", body: JSON.stringify({}) }
-      );
-      setCheckoutStatus(response.message);
-      setAutoRenewForNextCheckout(enabled);
-      await refreshPortalData();
-    } catch (requestError) {
-      if (requestError.status === 401) onSessionExpired();
-      else setError(requestError.message || "Unable to update auto-renew.");
-    } finally {
-      setBusy(false);
-    }
-  };
 
   const markRead = async (notification) => {
     try {
@@ -544,18 +325,6 @@ export default function CustomerPortal({
   const shellClass = `mx-auto w-full max-w-7xl px-4 py-6 sm:px-6 sm:py-8`;
   const panelClass = `portal-interactive-card dashboard-card-enter rounded-2xl border p-5 sm:p-6 ${bgCard}`;
   const tableClass = "portal-data-table w-full min-w-[640px] text-left text-xs";
-  const currentSubscription =
-    subscriptionData.subscriptions.find((item) => item.status === "ACTIVE") ||
-    subscriptionData.subscriptions.find((item) =>
-      ["SCHEDULED", "PENDING", "PAYMENT_FAILED"].includes(item.status)
-    );
-  const statusClass = (status) =>
-    status === "ACTIVE" || status === "PAID"
-      ? "bg-emerald-500/10 text-emerald-700 dark:text-emerald-300"
-      : status === "PAYMENT_FAILED" || status === "FAILED"
-        ? "bg-rose-500/10 text-rose-700 dark:text-rose-300"
-        : "bg-amber-500/10 text-amber-700 dark:text-amber-300";
-
   if (loading) {
     return (
       <div className={`customer-portal-shell min-h-screen overflow-x-clip ${bgCanvas}`} data-theme={darkMode ? "dark" : "light"}>
@@ -837,381 +606,7 @@ export default function CustomerPortal({
                 </div>
               )}
             </DataTableTools>
-            <div className="mt-7 border-t pt-6">
-              <div className="mb-4">
-                <h2 className="text-sm font-bold">Subscription invoices</h2>
-                <p className={`mt-1 text-[11px] ${textMuted}`}>Documents for your customer subscription.</p>
-              </div>
-              {subscriptionBilling.invoices.length === 0 ? (
-                <p className={`text-xs ${textMuted}`}>No subscription invoices are available.</p>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {subscriptionBilling.invoices.map((invoice) => (
-                    <article key={invoice.id} className={`flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 ${bgSurface}`}>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold">{invoice.invoiceNumber}</p>
-                        <p className={`mt-1 text-[10px] ${textMuted}`}>
-                          {invoice.planName} · {formatDate(invoice.createdAt)} · {amountFor(invoice.amount, invoice.currency)}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs"
-                        disabled={busy}
-                        onClick={() => downloadSubscriptionDocument("invoice", invoice)}
-                      >
-                        <Download className="h-3.5 w-3.5" /> PDF
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
           </section>
-        )}
-
-        {activeTab === "subscriptions" && (
-          <div className="space-y-6">
-            <div className="max-w-3xl">
-              <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-[#E50914]">Plans and records</p>
-              <h1 className="mt-1 text-xl font-extrabold tracking-tight sm:text-2xl">Subscription & billing</h1>
-              <p className={`mt-2 text-sm ${textMuted}`}>
-                Manage your customer subscription, renewals, and billing documents.
-              </p>
-            </div>
-
-            {checkoutStatus && (
-              <div role="status" className={`rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs ${darkMode ? "text-emerald-300" : "text-emerald-800"}`}>
-                {checkoutStatus}
-              </div>
-            )}
-
-            {!subscriptionData.checkoutEnabled && (
-              <div className={`rounded-xl border border-amber-500/30 bg-amber-500/10 p-3 text-xs ${darkMode ? "text-amber-200" : "text-amber-900"}`}>
-                {subscriptionData.checkoutUnavailableMessage || "Razorpay Test Mode checkout is not configured. No payment has been initiated."}
-              </div>
-            )}
-
-            <section className={panelClass}>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold">Current subscription</h2>
-                  <p className={`mt-1 text-[11px] ${textMuted}`}>
-                    Auto-renew is opt-in. A card token is saved during your next regular checkout; there is no separate verification charge.
-                  </p>
-                </div>
-                {currentSubscription?.status === "ACTIVE" && !currentSubscription.cancelAtPeriodEnd && (
-                  <div className="flex flex-wrap gap-2">
-                    <button
-                      type="button"
-                      aria-pressed={Boolean(currentSubscription.autoRenew || currentSubscription.autoRenewRequested)}
-                      className={`rounded-lg border px-3 py-2 text-xs ${bgSurface} disabled:opacity-60`}
-                      disabled={busy}
-                      onClick={() => setCustomerSubscriptionAutoRenew(
-                        currentSubscription,
-                        !(currentSubscription.autoRenew || currentSubscription.autoRenewRequested)
-                      )}
-                    >
-                      Auto-Renew {currentSubscription.autoRenew || currentSubscription.autoRenewRequested ? "ON" : "OFF"}
-                    </button>
-                    <button
-                      className={`rounded-lg border px-3 py-2 text-xs ${bgSurface} disabled:opacity-60`}
-                      disabled={busy}
-                      onClick={() => cancelSubscription(currentSubscription)}
-                    >
-                      Cancel at period end
-                    </button>
-                  </div>
-                )}
-              </div>
-              {currentSubscription ? (
-                <div className={`grid gap-4 rounded-xl p-4 sm:grid-cols-2 lg:grid-cols-5 ${bgSurface}`}>
-                  <div>
-                    <p className={`text-[10px] uppercase ${textMuted}`}>Plan</p>
-                    <p className="mt-1 text-sm font-bold">{currentSubscription.plan.name}</p>
-                  </div>
-                  <div>
-                    <p className={`text-[10px] uppercase ${textMuted}`}>Status</p>
-                    <span className={`mt-1 inline-flex rounded-full px-2 py-1 text-[10px] font-semibold ${statusClass(currentSubscription.status)}`}>
-                      {currentSubscription.status.replaceAll("_", " ")}
-                    </span>
-                    {currentSubscription.cancelAtPeriodEnd && (
-                      <p className={`mt-1 text-[10px] ${textMuted}`}>Cancellation scheduled</p>
-                    )}
-                  </div>
-                  <div>
-                    <p className={`text-[10px] uppercase ${textMuted}`}>Billing</p>
-                    <p className="mt-1 text-xs font-semibold">{formatBillingCycle(currentSubscription.billingCycle)}</p>
-                  </div>
-                  <div>
-                    <p className={`text-[10px] uppercase ${textMuted}`}>Start / renewal / expiry</p>
-                    <p className="mt-1 text-xs font-semibold">
-                      {formatDate(currentSubscription.startsAt)} / {formatDate(currentSubscription.renewalAt)}
-                    </p>
-                    <p className={`mt-1 text-[10px] ${textMuted}`}>Expires {formatDate(currentSubscription.expiresAt)}</p>
-                  </div>
-                  <div>
-                    <p className={`text-[10px] uppercase ${textMuted}`}>Auto-renew</p>
-                    <p className="mt-1 text-xs font-semibold">
-                      {currentSubscription.autoRenew
-                        ? "On"
-                        : currentSubscription.autoRenewRequested
-                          ? "Pending next checkout"
-                          : "Off"}
-                    </p>
-                    <p className={`mt-1 text-[10px] ${textMuted}`}>
-                      Next charge: {currentSubscription.nextRenewalDate
-                        ? formatDate(currentSubscription.nextRenewalDate)
-                        : currentSubscription.autoRenewRequested
-                          ? "Pending payment-method confirmation"
-                          : "Not scheduled"}
-                    </p>
-                    <p className={`mt-1 text-[10px] ${textMuted}`}>
-                      Payment method: {currentSubscription.paymentMethod || "Not saved"}
-                    </p>
-                  </div>
-                </div>
-              ) : (
-                <p className={`rounded-xl p-4 text-xs ${bgSurface} ${textMuted}`}>
-                  No customer subscription is currently recorded for this account.
-                </p>
-              )}
-              {currentSubscription?.status === "ACTIVE" && (
-                <p className={`mt-3 text-[11px] ${textMuted}`}>
-                  {currentSubscription.autoRenewRequested && !currentSubscription.autoRenew
-                    ? "Auto-renew is requested and will activate after your next successful regular checkout saves a card token."
-                    : currentSubscription.autoRenew
-                      ? "Auto-renew is enabled. You can turn it off at any time."
-                      : "Choosing a different plan below schedules the change for the current period end. Renewal remains manual unless you opt in."}
-                </p>
-              )}
-              <div className={`mt-4 grid gap-3 rounded-xl p-3 sm:grid-cols-2 ${bgSurface}`}>
-                <label className="flex items-start gap-2 text-xs">
-                  <input
-                    type="checkbox"
-                    checked={autoRenewForNextCheckout || Boolean(currentSubscription?.autoRenewRequested)}
-                    onChange={(event) => {
-                      const enabled = event.target.checked;
-                      if (currentSubscription?.status === "ACTIVE") {
-                        void setCustomerSubscriptionAutoRenew(currentSubscription, enabled);
-                      } else {
-                        setAutoRenewForNextCheckout(enabled);
-                      }
-                    }}
-                    disabled={busy}
-                    className="mt-0.5 accent-[#E50914]"
-                  />
-                  <span>
-                    Save my card and enable auto-renew after the next regular checkout.
-                    No separate verification payment is charged.
-                  </span>
-                </label>
-                <label className={`text-xs ${textMuted}`}>
-                  Billing phone
-                  <input
-                    type="tel"
-                    autoComplete="tel"
-                    value={renewalPhone}
-                    onChange={(event) => setRenewalPhone(event.target.value)}
-                    className={`mt-1 block w-full rounded-lg border px-3 py-2 text-sm ${bgCard}`}
-                    placeholder="Enter a phone number for Razorpay"
-                  />
-                </label>
-              </div>
-            </section>
-
-            {subscriptionData.plans.length > 0 && (
-            <section className={panelClass}>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <h2 className="text-sm font-bold">Customer payment plans</h2>
-                  <p className={`mt-1 text-[11px] ${textMuted}`}>
-                    Only customer plans with management-approved prices and tax terms are shown.
-                  </p>
-                </div>
-                <div className={`flex flex-wrap gap-1 rounded-xl border p-1 ${bgSurface}`}>
-                  {subscriptionCycles.map(({ value, label, price }) => {
-                    const hasCyclePrice = subscriptionData.plans.some((plan) =>
-                      plan[price] !== null && plan[price] !== undefined
-                    );
-                    return (
-                      <button
-                        key={value}
-                        type="button"
-                        disabled={!hasCyclePrice}
-                        aria-pressed={billingCycle === value}
-                        onClick={() => setBillingCycle(value)}
-                        className={`rounded-md px-3 py-1.5 text-[10px] font-semibold disabled:cursor-not-allowed disabled:opacity-40 ${
-                          billingCycle === value ? "bg-[#E50914] text-white" : ""
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid auto-rows-fr gap-4 md:grid-cols-2 xl:grid-cols-3">
-                  {subscriptionData.plans.map((plan) => {
-                    const selectedCycle = subscriptionCycles.find(({ value }) => value === billingCycle);
-                    const price = selectedCycle ? plan[selectedCycle.price] : null;
-                    const isCurrentPlan = currentSubscription?.plan.id === plan.id &&
-                      currentSubscription.billingCycle === billingCycle;
-                    const hasPendingCheckout = subscriptionData.payments.some((payment) =>
-                      payment.planId === plan.id &&
-                      payment.billingCycle === billingCycle &&
-                      ["CREATING", "CREATED"].includes(payment.status)
-                    );
-                    const hasScheduledSubscription = currentSubscription?.status === "SCHEDULED";
-                    return (
-                      <article key={plan.id} className={`portal-interactive-card flex h-full flex-col rounded-2xl border p-5 ${bgSurface}`}>
-                        <div className="flex-1">
-                          <h3 className="text-sm font-bold">{plan.name}</h3>
-                          {plan.description && <p className={`mt-2 text-xs ${textMuted}`}>{plan.description}</p>}
-                          <p className="mt-4 text-2xl font-extrabold tabular-nums">
-                            {price === null ? "Unavailable" : amountFor(price, plan.currency)}
-                            {price !== null && <span className={`ml-1 text-[10px] font-medium ${textMuted}`}>/ {selectedCycle.label.toLowerCase()}</span>}
-                          </p>
-                          <p className={`mt-3 text-[10px] ${textMuted}`}>{plan.taxTerms}</p>
-                          {!!plan.features?.length && (
-                            <ul className={`mt-3 list-inside list-disc space-y-1 text-[11px] ${textMuted}`}>
-                              {plan.features.map((feature) => <li key={feature}>{feature}</li>)}
-                            </ul>
-                          )}
-                          {!!Object.keys(plan.usageLimits || {}).length && (
-                            <div className={`mt-3 space-y-1 text-[10px] ${textMuted}`}>
-                              {Object.entries(plan.usageLimits).map(([name, limit]) => (
-                                <p key={name}>{name}: {limit == null ? "Unlimited" : limit}</p>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          disabled={busy || !subscriptionData.checkoutEnabled || price === null || hasScheduledSubscription}
-                          onClick={() => startSubscriptionCheckout(plan)}
-                          className="mt-5 inline-flex items-center justify-center gap-2 rounded-lg bg-[#E50914] px-3 py-2.5 text-xs font-bold text-white disabled:cursor-not-allowed disabled:opacity-50"
-                        >
-                          <CreditCard className="h-3.5 w-3.5" />
-                          {hasPendingCheckout
-                            ? "Continue checkout"
-                            : isCurrentPlan
-                              ? "Renew at period end"
-                              : currentSubscription?.status === "ACTIVE"
-                              ? "Pay & schedule plan"
-                              : "Subscribe"}
-                        </button>
-                      </article>
-                    );
-                  })}
-              </div>
-            </section>
-            )}
-
-            <section className={panelClass}>
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
-                <h2 className="text-sm font-bold">Subscription billing history</h2>
-                <button
-                  type="button"
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-xs"
-                  disabled={busy}
-                  onClick={() => downloadSubscriptionDocument("history", {})}
-                >
-                  <Download className="h-3.5 w-3.5" /> Download history PDF
-                </button>
-              </div>
-              <DataTableTools
-                rows={subscriptionData.payments}
-                searchLabel="subscription billing history"
-                getSearchText={(payment) => [
-                  payment.planName,
-                  payment.billingCycle,
-                  payment.status,
-                  payment.razorpayPaymentId,
-                  payment.razorpayOrderId,
-                  payment.amount,
-                ].join(" ")}
-                filters={[
-                  { key: "status", label: "status", getValue: (payment) => payment.status }
-                ]}
-                loading={loading}
-                emptyText="No subscription payments are available."
-              >
-                {({ rows: pageSubscriptionPayments, emptyMessage }) => (
-                  <div className="overflow-x-auto">
-                <table className={tableClass}>
-                  <thead className={textMuted}>
-                    <tr className="border-b">
-                      <th className="pb-3">Plan</th>
-                      <th className="pb-3">Cycle / period</th>
-                      <th className="pb-3">Amount</th>
-                      <th className="pb-3">Status</th>
-                      <th className="pb-3">Invoice / receipt</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {pageSubscriptionPayments.map((payment) => (
-                      <tr key={payment.id} className={`border-b ${borderSubtle}`}>
-                        <td className="py-3 font-semibold">{payment.planName}</td>
-                        <td className="py-3">
-                          {formatBillingCycle(payment.billingCycle)}
-                          <span className={`block text-[10px] ${textMuted}`}>
-                            {formatDate(payment.periodStart)} – {formatDate(payment.periodEnd)}
-                          </span>
-                        </td>
-                        <td className="py-3">{amountFor(payment.amount, payment.currency)}</td>
-                        <td className="py-3">
-                          <span className={`rounded-full px-2 py-1 text-[10px] font-semibold ${statusClass(payment.status)}`}>
-                            {payment.status.replaceAll("_", " ")}
-                          </span>
-                        </td>
-                        <td className="py-3">
-                          {payment.invoice && (
-                            <button
-                              className="mr-2 inline-flex items-center gap-1 rounded-lg border px-2 py-1.5"
-                              disabled={busy}
-                              onClick={() => downloadSubscriptionDocument(
-                                "invoice",
-                                payment.invoice
-                              )}
-                            >
-                              <Download className="h-3 w-3" /> Invoice
-                            </button>
-                          )}
-                          {payment.receipt && (
-                            <button
-                              className="inline-flex items-center gap-1 rounded-lg border px-2 py-1.5"
-                              disabled={busy}
-                              onClick={() => downloadSubscriptionDocument(
-                                "receipt",
-                                payment.receipt
-                              )}
-                            >
-                              <Download className="h-3 w-3" /> Receipt
-                            </button>
-                          )}
-                          <button
-                            type="button"
-                            className="mt-1 inline-flex items-center gap-1 rounded-lg border px-2 py-1.5"
-                            disabled={busy}
-                            onClick={() => downloadSubscriptionDocument("payment", payment)}
-                          >
-                            <Download className="h-3 w-3" /> Details
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                    {pageSubscriptionPayments.length === 0 && (
-                      <tr><td className={`py-6 ${textMuted}`} colSpan={5}>{emptyMessage}</td></tr>
-                    )}
-                  </tbody>
-                </table>
-                  </div>
-                )}
-              </DataTableTools>
-            </section>
-          </div>
         )}
 
         {activeTab === "payments" && (
@@ -1282,49 +677,6 @@ export default function CustomerPortal({
                 </div>
               )}
             </DataTableTools>
-            <div className="mt-7 border-t pt-6">
-              <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-sm font-bold">Subscription payments</h2>
-                  <p className={`mt-1 text-[11px] ${textMuted}`}>Separate from customer loan repayments.</p>
-                </div>
-                <button
-                  type="button"
-                  className="inline-flex min-h-10 items-center gap-2 rounded-lg border px-3 py-2 text-xs"
-                  disabled={busy}
-                  onClick={() => downloadSubscriptionDocument("history", {})}
-                >
-                  <Download className="h-3.5 w-3.5" /> History PDF
-                </button>
-              </div>
-              {subscriptionData.payments.length === 0 ? (
-                <p className={`text-xs ${textMuted}`}>No subscription payment transactions are available.</p>
-              ) : (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  {subscriptionData.payments.map((payment) => (
-                    <article key={payment.id} className={`portal-interactive-card flex min-w-0 items-center justify-between gap-3 rounded-xl border p-3 ${bgSurface}`}>
-                      <div className="min-w-0">
-                        <p className="truncate text-xs font-semibold">{payment.planName}</p>
-                        <p className={`mt-1 text-[10px] ${textMuted}`}>
-                          {payment.status.replaceAll("_", " ")} · {formatDate(payment.paidAt || payment.createdAt)} · {amountFor(payment.amount, payment.currency)}
-                        </p>
-                        <p className={`mt-1 truncate text-[10px] ${textMuted}`}>
-                          {payment.razorpayPaymentId || payment.razorpayOrderId || "No provider reference yet"}
-                        </p>
-                      </div>
-                      <button
-                        type="button"
-                        className="inline-flex min-h-10 shrink-0 items-center gap-1 rounded-lg border px-2.5 text-xs"
-                        disabled={busy}
-                        onClick={() => downloadSubscriptionDocument("payment", payment)}
-                      >
-                        <Download className="h-3.5 w-3.5" /> Details
-                      </button>
-                    </article>
-                  ))}
-                </div>
-              )}
-            </div>
           </section>
         )}
 

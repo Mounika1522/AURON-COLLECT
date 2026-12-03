@@ -2,9 +2,9 @@
 import prisma from "../config/prisma.js";
 import { Prisma } from "@prisma/client";
 import {
-  loadBrandedOrganisationName,
   renderBrandedPdf
 } from "../services/branded-pdf.service.js";
+import { loadOrganisationDocumentBranding } from "../services/organisation-document-branding.service.js";
 import {
   buildCreditAdjustmentDataWhere,
   buildCustomerDataWhere,
@@ -489,9 +489,10 @@ export const downloadCustomerStatementPdf = async (req, res) => {
       .toLowerCase() || "customer";
     const currencySummaries = Object.entries(statement.currencySummaries);
     const period = `${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" }).format(statement.period.fromDate)} to ${new Intl.DateTimeFormat("en-IN", { dateStyle: "medium", timeZone: "UTC" }).format(statement.period.toDate)}`;
-    const organisationName = await loadBrandedOrganisationName(req.dashboardAccess.organisationId);
+    const branding = await loadOrganisationDocumentBranding(req.dashboardAccess.organisationId);
     const pdf = await renderBrandedPdf({
-      organisationName,
+      organisationName: branding.organisationName,
+      branding,
       title: "Customer Statement",
       period,
       customer: {
@@ -499,7 +500,8 @@ export const downloadCustomerStatementPdf = async (req, res) => {
         code: statement.customer.customerCode,
         name: statement.customer.name,
         email: statement.customer.email,
-        phone: statement.customer.phone
+        phone: statement.customer.phone,
+        billingAddress: statement.customer.billingAddress
       },
       summary: currencySummaries.length
         ? currencySummaries.flatMap(([currency, values]) => [

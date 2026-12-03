@@ -9,7 +9,7 @@ import {
 } from "./platform-admin-navigation.js";
 import { resolvePublicRoute } from "./public-navigation.js";
 
-test("the Platform Admin sidebar exposes the twelve approved modules", () => {
+test("the Platform Admin sidebar exposes the thirteen approved modules", () => {
   assert.deepEqual(
     PLATFORM_ADMIN_MODULES.map(({ id }) => id),
     [
@@ -25,9 +25,10 @@ test("the Platform Admin sidebar exposes the twelve approved modules", () => {
       "notifications",
       "settings",
       "profile",
+      "support",
     ],
   );
-  assert.equal(new Set(PLATFORM_ADMIN_MODULES.map(({ slug }) => slug)).size, 12);
+  assert.equal(new Set(PLATFORM_ADMIN_MODULES.map(({ slug }) => slug)).size, 13);
 });
 
 test("all Platform Admin paths resolve inside the guarded admin route", () => {
@@ -65,4 +66,18 @@ test("module navigation respects the authenticated Platform Admin grants", () =>
     false,
   );
   assert.equal(canViewPlatformAdminModule(null, "dashboard"), false);
+  assert.equal(
+    canViewPlatformAdminModule(
+      { role: "SUPPORT_AGENT", permissions: ["support.read"] },
+      "support",
+    ),
+    true,
+  );
+  assert.equal(
+    canViewPlatformAdminModule(
+      { role: "SUPPORT_AGENT", permissions: ["support.manage"] },
+      "support",
+    ),
+    false,
+  );
 });

@@ -10,7 +10,8 @@
     "test:dashboard-date-range": "node --test src/services/dashboard-date-range.test.js",
     "test:public-landing": "node --test src/components/PublicLandingPage.test.js",
     "test:portal-login-ui": "node --test src/components/PortalLoginBranding.test.js src/services/public-navigation.test.js",
-    "test:platform-admin-ui": "node --test src/components/PlatformAdminDashboard.test.js src/components/PlatformAdminOrganisations.test.js src/services/platform-admin-navigation.test.js src/services/public-navigation.test.js",
+    "test:platform-admin-ui": "node --test --test-concurrency=1 src/components/PlatformAdminDashboard.test.js src/components/PlatformAdminDashboard.integration.test.js src/components/PlatformAdminOrganisations.test.js src/components/PlatformAdminPlans.integration.test.js src/components/PlatformAdminSubscriptions.integration.test.js src/components/PlatformAdminFinance.integration.test.js src/components/PlatformAdminBilling.integration.test.js src/components/PlatformAdminReports.integration.test.js src/components/PlatformAdminAudit.integration.test.js src/components/PlatformAdminNotifications.integration.test.js src/components/PlatformAdminSettings.integration.test.js src/components/PlatformAdminProfile.integration.test.js src/services/platform-admin-navigation.test.js src/services/public-navigation.test.js",
+    "test:support-ui": "node --test --test-concurrency=1 src/components/PlatformAdminSupport.integration.test.js src/components/BusinessSupport.integration.test.js src/services/platform-admin-navigation.test.js",
     "preview": "vite preview"
   },
   "dependencies": {
@@ -28,7 +29,9 @@
   "devDependencies": {
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
+    "@testing-library/react": "^16.3.0",
     "@vitejs/plugin-react": "^6.1.2",
+    "jsdom": "^26.1.0",
     "oxlint": "^1.90.0",
     "vite": "^8.3.6"
   }

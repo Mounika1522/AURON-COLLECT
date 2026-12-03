@@ -40,6 +40,7 @@ export const createAuthMiddleware = (db = prisma) =>
           email: true,
           role: true,
           organisationId: true,
+          isActive: true,
           sessionVersion: true,
           organisation: {
             select: { status: true }
@@ -47,7 +48,7 @@ export const createAuthMiddleware = (db = prisma) =>
         }
       });
 
-      if (!user) {
+      if (!user || !user.isActive) {
         return res.status(401).json({
           success: false,
           message: "User account not found or access revoked"

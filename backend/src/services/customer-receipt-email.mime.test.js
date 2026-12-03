@@ -122,6 +122,14 @@ test("standard PAYMENT_RECEIVED sends the portal PDF in the Nodemailer MIME mess
   };
   const tracked = createTrackedMimeDelivery();
   let generatedPdf;
+  const branding = {
+    organisationId: receipt.organisationId,
+    organisationName: "Mime Test Organisation",
+    watermarkText: "Mime Test Organisation",
+    primaryColor: "#123456",
+    secondaryColor: "#654321",
+    logo: null
+  };
   const result = await notifyCustomerPayment(receipt, {
     db: {
       receipt: { findFirst: async () => receipt },
@@ -139,7 +147,7 @@ test("standard PAYMENT_RECEIVED sends the portal PDF in the Nodemailer MIME mess
     },
     deliver: tracked.deliver,
     buildReceiptPdf: async (value) => {
-      generatedPdf = await buildCustomerReceiptPdf(value);
+      generatedPdf = await buildCustomerReceiptPdf(value, { branding });
       return generatedPdf;
     }
   });
@@ -148,7 +156,7 @@ test("standard PAYMENT_RECEIVED sends the portal PDF in the Nodemailer MIME mess
   assert.equal(tracked.messages.length, 1);
   assertPdfMimeAttachment(
     tracked.messages[0],
-    "AURON-COLLECT-Payment-Receipt-REC-MIME-001.pdf",
+    "Payment-Receipt-REC-MIME-001.pdf",
     generatedPdf
   );
   const mime = tracked.messages[0].toString("latin1");

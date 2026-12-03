@@ -40,6 +40,7 @@ test("existing staff sessions are denied when their organisation is suspended", 
           email: "staff-a@example.test",
           role: "ADMIN",
           organisationId: "org-a",
+          isActive: true,
           sessionVersion: 4,
           organisation: { status: "SUSPENDED" },
         };
@@ -61,6 +62,7 @@ test("existing staff sessions are denied when their organisation is suspended", 
       id: "staff-a",
       organisationId: "org-a",
     });
+    assert.equal(query.select.isActive, true);
   } finally {
     if (originalSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = originalSecret;
@@ -79,6 +81,7 @@ test("active organisation staff sessions retain their tenant identity", async ()
         email: "staff-a@example.test",
         role: "ADMIN",
         organisationId: "org-a",
+        isActive: true,
         sessionVersion: 4,
         organisation: { status: "ACTIVE" },
       }),
@@ -94,6 +97,41 @@ test("active organisation staff sessions retain their tenant identity", async ()
     const result = await invoke(middleware, token);
     assert.equal(result.next, true);
     assert.equal(result.status, null);
+  } finally {
+    if (originalSecret === undefined) delete process.env.JWT_SECRET;
+    else process.env.JWT_SECRET = originalSecret;
+  }
+});
+
+test("inactive business users cannot use an otherwise valid staff session", async () => {
+  const originalSecret = process.env.JWT_SECRET;
+  const secret = "inactive-staff-middleware-test-secret";
+  process.env.JWT_SECRET = secret;
+  const middleware = createAuthMiddleware({
+    user: {
+      findFirst: async () => ({
+        id: "staff-a",
+        name: "Staff A",
+        email: "staff-a@example.test",
+        role: "OWNER",
+        organisationId: "org-a",
+        isActive: false,
+        sessionVersion: 4,
+        organisation: { status: "ACTIVE" },
+      }),
+    },
+  });
+  const token = jwt.sign({
+    userId: "staff-a",
+    organisationId: "org-a",
+    sessionVersion: 4,
+  }, secret, { expiresIn: "1h" });
+
+  try {
+    const result = await invoke(middleware, token);
+    assert.equal(result.status, 401);
+    assert.equal(result.body.message, "User account not found or access revoked");
+    assert.equal(result.next, false);
   } finally {
     if (originalSecret === undefined) delete process.env.JWT_SECRET;
     else process.env.JWT_SECRET = originalSecret;

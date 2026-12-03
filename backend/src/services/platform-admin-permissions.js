@@ -17,6 +17,8 @@ export const PLATFORM_ADMIN_PERMISSIONS = Object.freeze([
   "settings.manage",
   "profile.read",
   "security.manage",
+  "support.read",
+  "support.manage",
 ]);
 
 const permissionSet = new Set(PLATFORM_ADMIN_PERMISSIONS);

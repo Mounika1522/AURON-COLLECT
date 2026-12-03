@@ -5,7 +5,7 @@ import test from "node:test";
 import reactPlugin from "@vitejs/plugin-react";
 import { createServer } from "vite";
 
-test("Platform Admin dashboard renders all metric cards without fabricated values", async (t) => {
+test("Platform Admin dashboard starts in a loading state without fabricated values", async (t) => {
   const vite = await createServer({
     configFile: false,
     plugins: [reactPlugin()],
@@ -30,11 +30,13 @@ test("Platform Admin dashboard renders all metric cards without fabricated value
   );
 
   assert.match(markup, /aria-current="page"/);
-  assert.equal((markup.match(/aria-label="[^"]+: unavailable"/g) || []).length, 8);
-  assert.equal((markup.match(/Unavailable until platform metrics API is implemented/g) || []).length, 8);
+  assert.equal((markup.match(/aria-label="Loading dashboard metrics"/g) || []).length, 8);
   assert.match(markup, /Organisation Growth/);
   assert.match(markup, /Revenue Analytics/);
+  assert.match(markup, /Loading organisation growth chart/);
+  assert.match(markup, /Loading revenue chart/);
   assert.match(markup, /Recent Organisation Registrations/);
   assert.match(markup, /Recent Subscription Activities/);
   assert.match(markup, /Recent Transactions/);
+  assert.doesNotMatch(markup, /unavailable until platform metrics API/i);
 });

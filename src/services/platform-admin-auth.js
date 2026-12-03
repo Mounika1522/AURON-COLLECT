@@ -18,3 +18,6 @@ export const verifyPlatformAdminMfaEnrollment = (setupToken, code) =>
   request("/mfa/verify", "POST", { setupToken, code });
 
 export const logoutPlatformAdmin = () => request("/logout", "POST", {});
+
+export const regeneratePlatformAdminRecoveryCodes = (totpCode) =>
+  request("/mfa/recovery-codes/regenerate", "POST", { totpCode });

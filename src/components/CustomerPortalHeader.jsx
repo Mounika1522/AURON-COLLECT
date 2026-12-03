@@ -4,7 +4,6 @@ import ThemeToggle from "./ThemeToggle";
 
 const tabs = [
   ["overview", "Overview"],
-  ["subscriptions", "Subscription"],
   ["invoices", "Invoices"],
   ["payments", "Payments"],
   ["notifications", "Notifications"],

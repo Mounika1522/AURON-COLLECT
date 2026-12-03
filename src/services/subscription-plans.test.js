@@ -4,8 +4,10 @@ import {
   canAccessOrganizationBillingPortal,
   canViewOrganizationBillingPlans,
   canCheckoutOfficialPlan,
+  canCheckoutPublishedPlan,
   getOfficialPlanChangeAction,
   getApprovedSubscriptionBillingCycles,
+  getSubscriptionCatalogPlans,
   getOfficialMonthlyPriceLabel,
   OFFICIAL_SAAS_PLANS
 } from './subscription-plans.js';
@@ -42,7 +44,7 @@ test("official monthly plan prices match the product pricing", () => {
   );
 });
 
-test("annual billing is offered only when an active plan has approved annual pricing and limits", () => {
+test("annual billing is offered only when a published plan cycle is supported and approved", () => {
   assert.deepEqual(getApprovedSubscriptionBillingCycles([]), [
     { value: 'MONTHLY', label: 'Monthly' }
   ]);
@@ -62,20 +64,22 @@ test("annual billing is offered only when an active plan has approved annual pri
       isActive: true,
       pricingStatus: 'APPROVED',
       limitsStatus: 'APPROVED',
+      currency: 'INR',
       yearlyPrice: 12000
     }]),
-    [
-      { value: 'MONTHLY', label: 'Monthly' },
-      { value: 'YEARLY', label: 'Annual' }
-    ]
+    [{ value: 'MONTHLY', label: 'Monthly' }]
   );
   assert.deepEqual(getApprovedSubscriptionBillingCycles([{
     code: 'CUSTOM',
     isActive: true,
     pricingStatus: 'APPROVED',
     limitsStatus: 'APPROVED',
+    currency: 'INR',
     yearlyPrice: 12000
-  }]), [{ value: 'MONTHLY', label: 'Monthly' }]);
+  }]), [
+    { value: 'MONTHLY', label: 'Monthly' },
+    { value: 'YEARLY', label: 'Annual' }
+  ]);
   assert.deepEqual(getApprovedSubscriptionBillingCycles(null), [
     { value: 'MONTHLY', label: 'Monthly' }
   ]);
@@ -149,4 +153,72 @@ test('built-in monthly plans do not require manual approval but must match offic
     }, 'MONTHLY'),
     false
   );
+});
+
+test('subscription catalog includes official plans and only active approved custom plans', () => {
+  const catalog = getSubscriptionCatalogPlans([
+    {
+      code: 'CUSTOM_ACTIVE',
+      name: 'Custom Active',
+      description: 'Published custom plan',
+      features: ['Feature A'],
+      currency: 'INR',
+      isActive: true,
+      pricingStatus: 'APPROVED',
+      limitsStatus: 'APPROVED'
+    },
+    {
+      code: 'CUSTOM_PENDING',
+      name: 'Custom Pending',
+      currency: 'INR',
+      isActive: true,
+      pricingStatus: 'PENDING_APPROVAL',
+      limitsStatus: 'APPROVED'
+    },
+    {
+      code: 'CUSTOM_INACTIVE',
+      name: 'Custom Inactive',
+      currency: 'INR',
+      isActive: false,
+      pricingStatus: 'APPROVED',
+      limitsStatus: 'APPROVED'
+    },
+    {
+      code: 'CUSTOM_USD',
+      name: 'Custom USD',
+      currency: 'USD',
+      isActive: true,
+      pricingStatus: 'APPROVED',
+      limitsStatus: 'APPROVED'
+    }
+  ]);
+
+  assert.deepEqual(
+    catalog.filter((entry) => entry.isOfficial).map((entry) => entry.plan.code),
+    ['STARTER', 'GROWTH', 'BUSINESS', 'ENTERPRISE']
+  );
+  assert.deepEqual(
+    catalog.filter((entry) => !entry.isOfficial).map((entry) => entry.plan.code),
+    ['CUSTOM_ACTIVE']
+  );
+});
+
+test('custom published plans can be checked out only with an approved INR price for the selected cycle', () => {
+  const plan = { code: 'CUSTOM', name: 'Custom Plan' };
+  const backendPlan = {
+    code: 'CUSTOM',
+    isActive: true,
+    pricingStatus: 'APPROVED',
+    limitsStatus: 'APPROVED',
+    currency: 'INR',
+    monthlyPrice: '1500.00',
+    yearlyPrice: '15000.00'
+  };
+
+  assert.equal(canCheckoutPublishedPlan(plan, backendPlan, 'MONTHLY'), true);
+  assert.equal(canCheckoutPublishedPlan(plan, backendPlan, 'YEARLY'), true);
+  assert.equal(canCheckoutPublishedPlan(plan, { ...backendPlan, isActive: false }, 'MONTHLY'), false);
+  assert.equal(canCheckoutPublishedPlan(plan, { ...backendPlan, currency: 'USD' }, 'MONTHLY'), false);
+  assert.equal(canCheckoutPublishedPlan(plan, { ...backendPlan, monthlyPrice: null }, 'MONTHLY'), false);
+  assert.equal(canCheckoutPublishedPlan(plan, { ...backendPlan, code: 'OTHER' }, 'MONTHLY'), false);
 });

@@ -22,6 +22,7 @@ const state = {
   admin: null,
   sessions: [],
   recoveryCodes: [],
+  auditEvents: [],
 };
 const password = "Platform-Admin-Test-Password-94!";
 const originalDelegates = {};
@@ -81,6 +82,7 @@ const resetState = async (overrides = {}) => {
   state.admin = await createAdmin(overrides);
   state.sessions = [];
   state.recoveryCodes = [];
+  state.auditEvents = [];
 };
 
 const cookieFrom = (response) =>
@@ -203,6 +205,12 @@ before(async () => {
       platformAdmin: prisma.platformAdmin,
       platformAdminSession: prisma.platformAdminSession,
       platformAdminRecoveryCode: prisma.platformAdminRecoveryCode,
+      platformAuditLog: {
+        create: async ({ data }) => {
+          state.auditEvents.push(data);
+          return data;
+        },
+      },
     });
 
   const app = express();
@@ -347,6 +355,43 @@ test("MFA-enabled login accepts a current TOTP code and returns only a dedicated
     totpCode,
   });
   assert.equal(replayedCode.status, 401);
+});
+
+test("recovery-code regeneration requires a fresh TOTP, replaces old hashes, and audits no values", async () => {
+  const secret = "JBSWY3DPEHPK3PXP";
+  await resetState({
+    mfaEnabled: true,
+    mfaSecretEncrypted: encryptMfaSecret(secret, "platform-admin-test"),
+  });
+  state.recoveryCodes = [
+    { id: "old-recovery-1", platformAdminId: state.admin.id, codeHash: "old-hash-1", usedAt: null },
+    { id: "old-recovery-2", platformAdminId: state.admin.id, codeHash: "old-hash-2", usedAt: null },
+  ];
+  const sessionIdentifier = "recovery-rotation-session";
+  state.sessions.push({
+    id: "recovery-rotation-session-row",
+    platformAdminId: state.admin.id,
+    sessionIdentifierHash: hashPlatformAdminSessionIdentifier(sessionIdentifier),
+    purpose: "AUTHENTICATED",
+    mfaVerifiedAt: new Date(),
+    createdAt: new Date(),
+    lastActivityAt: new Date(),
+    expiresAt: new Date(Date.now() + 60_000),
+    revokedAt: null,
+  });
+  const cookie = `auron_platform_admin_session=${createSessionToken(sessionIdentifier)}`;
+  const response = await postJson(
+    "/api/platform-admin/auth/mfa/recovery-codes/regenerate",
+    { totpCode: generateTotpCode(secret) },
+    { Cookie: cookie },
+  );
+  assert.equal(response.status, 200);
+  const body = await response.json();
+  assert.equal(body.recoveryCodes.length, 10);
+  assert.ok(state.recoveryCodes.slice(0, 2).every((item) => item.usedAt instanceof Date));
+  assert.ok(state.recoveryCodes.slice(2).every((item) => item.codeHash !== body.recoveryCodes[0]));
+  assert.equal(state.auditEvents.at(-1).action, "PLATFORM_ADMIN_RECOVERY_CODES_REGENERATED");
+  assert.equal(JSON.stringify(state.auditEvents).includes(body.recoveryCodes[0]), false);
 });
 
 test("invalid and inactive credentials are rejected without issuing sessions", async () => {

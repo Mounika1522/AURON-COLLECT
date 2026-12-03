@@ -10,10 +10,8 @@ import {
   buildReceiptAllocationDataWhere,
   buildReceiptDataWhere,
 } from "../services/dashboard-access.service.js";
-import {
-  loadBrandedOrganisationName,
-  renderBrandedPdf
-} from "../services/branded-pdf.service.js";
+import { renderBrandedPdf } from "../services/branded-pdf.service.js";
+import { loadOrganisationDocumentBranding } from "../services/organisation-document-branding.service.js";
 import {
   findVerifiedSubscriptionReceipt,
   getCustomerSubscriptionReceiptDownload
@@ -313,9 +311,10 @@ export const downloadReceiptPdf = async (req, res) => {
     );
     const currency = String(receipt.currency || "INR").trim().toUpperCase();
     const formatAmount = (value) => `${currency} ${new Prisma.Decimal(value).toFixed(2)}`;
-    const organisationName = await loadBrandedOrganisationName(access.organisationId);
+    const branding = await loadOrganisationDocumentBranding(access.organisationId);
     const pdf = await renderBrandedPdf({
-      organisationName,
+      organisationName: branding.organisationName,
+      branding,
       title: "Payment Receipt",
       sectionTitle: "Receipt Details",
       titleFontSize: 16,

@@ -2,7 +2,7 @@ import PDFDocument from "pdfkit";
 import { readFile } from "node:fs/promises";
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import prisma from "../config/prisma.js";
+import { loadOrganisationDocumentBranding } from "./organisation-document-branding.service.js";
 
 const logoPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../public/auron-logo.png");
 const PAGE_PADDING = 48;
@@ -30,18 +30,29 @@ export const drawBrandedPdfPageHeader = (
   document,
   logo,
   title,
-  { titleFontSize = 14, companyName = "ALPHA AURON PRIVATE LIMITED" } = {}
+  {
+    titleFontSize = 14,
+    companyName = "ALPHA AURON PRIVATE LIMITED",
+    branding = null
+  } = {}
 ) => {
-  const { width, height } = document.page;
+  const { width } = document.page;
+  const primaryColor = branding?.primaryColor || RED;
+  const secondaryColor = branding?.secondaryColor || MUTED;
   document.save();
-  document.fillColor(RED).rect(0, 0, width, 8).fill();
+  document.fillColor(primaryColor).rect(0, 0, width, 8).fill();
   document.restore();
-  document.image(logo, PAGE_PADDING, 25, { fit: [54, 46] });
+  const headerX = logo ? 116 : PAGE_PADDING;
+  if (logo) document.image(logo, PAGE_PADDING, 25, { fit: [54, 46] });
   document.font("Helvetica-Bold").fontSize(16).fillColor(INK)
-    .text("ALPHA AURON", 116, 32);
-  document.font("Helvetica").fontSize(8).fillColor(MUTED)
-    .text(companyName.toUpperCase(), 116, 52, {
-      width: 205,
+    .text(branding ? companyName : "ALPHA AURON", headerX, 32);
+  document.font("Helvetica").fontSize(8).fillColor(secondaryColor)
+    .text(branding ? [
+      branding.address,
+      branding.businessEmail,
+      branding.businessPhone
+    ].filter(Boolean).join(" · ") || companyName.toUpperCase() : companyName.toUpperCase(), headerX, 52, {
+      width: branding ? width - headerX - PAGE_PADDING - 215 : 205,
       lineBreak: false,
       ellipsis: true
     });
@@ -53,7 +64,20 @@ export const drawBrandedPdfPageHeader = (
     });
   document.save();
   document.opacity(0.055);
-  document.image(logo, (width - 210) / 2, 280, { width: 210 });
+  if (branding && logo) {
+    document.image(logo, (width - 210) / 2, 280, { width: 210 });
+  } else if (branding?.watermarkText) {
+    document.font("Helvetica-Bold").fontSize(30).fillColor(primaryColor)
+      .rotate(-35, { origin: [width / 2, 380] })
+      .text(branding.watermarkText, 55, 360, {
+        width: width - 110,
+        align: "center",
+        lineBreak: false,
+        ellipsis: true
+      });
+  } else if (logo) {
+    document.image(logo, (width - 210) / 2, 280, { width: 210 });
+  }
   document.restore();
 };
 
@@ -65,6 +89,7 @@ const getColumnWidths = (columns, width) => {
 
 export const renderBrandedPdf = async ({
   organisationName,
+  branding = null,
   title,
   sectionTitle = title,
   titleFontSize = 14,
@@ -77,7 +102,18 @@ export const renderBrandedPdf = async ({
   emptyMessage = "No records are available for this statement."
 }) => {
   if (!organisationName) throw new Error("Organisation name is required while generating PDF.");
-  const logo = await loadBrandedPdfLogo();
+  const logo = branding ? branding.logo : await loadBrandedPdfLogo();
+  const brandColor = branding?.primaryColor || RED;
+  const footerDetails = branding
+    ? [
+        branding.organisationName,
+        branding.address,
+        branding.businessEmail,
+        branding.businessPhone,
+        branding.website,
+        branding.gstin ? `GSTIN: ${branding.gstin}` : null
+      ].filter(Boolean).join(" · ")
+    : companyFooter();
 
   const layout = landscape ? "landscape" : "portrait";
 
@@ -108,7 +144,7 @@ export const renderBrandedPdf = async ({
         .strokeColor("#e2e8f0")
         .stroke();
       document.font("Helvetica").fontSize(7).fillColor(MUTED)
-        .text(`${companyFooter()} · Confidential`, PAGE_PADDING, pageHeight - 34, {
+        .text(`${footerDetails} · Confidential`, PAGE_PADDING, pageHeight - 34, {
           width: contentWidth - 70,
           lineBreak: false,
           ellipsis: true
@@ -146,7 +182,8 @@ export const renderBrandedPdf = async ({
       document.addPage();
       drawBrandedPdfPageHeader(document, logo, title, {
         companyName: organisationName,
-        titleFontSize
+        titleFontSize,
+        branding
       });
       y = 102;
       drawTableHeader();
@@ -154,10 +191,11 @@ export const renderBrandedPdf = async ({
 
     drawBrandedPdfPageHeader(document, logo, title, {
       companyName: organisationName,
-      titleFontSize
+      titleFontSize,
+      branding
     });
     y = 101;
-    document.font("Helvetica-Bold").fontSize(10).fillColor(RED)
+    document.font("Helvetica-Bold").fontSize(10).fillColor(brandColor)
       .text(sectionTitle.toUpperCase(), PAGE_PADDING, y);
     y += 17;
     document.font("Helvetica").fontSize(8.5).fillColor(MUTED);
@@ -190,6 +228,16 @@ export const renderBrandedPdf = async ({
           });
         y += 13;
       }
+      if (customer.billingAddress || customer.taxRegistration) {
+        document.font("Helvetica").fontSize(8).fillColor(MUTED)
+          .text([
+            customer.billingAddress,
+            customer.taxRegistration ? `Customer GSTIN: ${customer.taxRegistration}` : null
+          ].filter(Boolean).join("  · "), PAGE_PADDING, y, {
+            width: contentWidth
+          });
+        y += 13;
+      }
     }
 
     if (summary.length) {
@@ -201,10 +249,11 @@ export const renderBrandedPdf = async ({
             document.addPage();
             drawBrandedPdfPageHeader(document, logo, title, {
               companyName: organisationName,
-              titleFontSize
+              titleFontSize,
+              branding
             });
             y = 102;
-            document.font("Helvetica-Bold").fontSize(9).fillColor(RED)
+            document.font("Helvetica-Bold").fontSize(9).fillColor(brandColor)
               .text("FINANCIAL SUMMARY (CONTINUED)", PAGE_PADDING, y);
             y += 16;
           }
@@ -228,7 +277,8 @@ export const renderBrandedPdf = async ({
       document.addPage();
       drawBrandedPdfPageHeader(document, logo, title, {
         companyName: organisationName,
-        titleFontSize
+        titleFontSize,
+        branding
       });
       y = 102;
     }
@@ -283,10 +333,6 @@ export const renderBrandedPdf = async ({
 };
 
 export const loadBrandedOrganisationName = async (organisationId) => {
-  const organisation = await prisma.organisation.findUnique({
-    where: { id: organisationId },
-    select: { name: true }
-  });
-  if (!organisation) throw new Error("Organisation not found while generating PDF.");
-  return organisation.name;
+  const branding = await loadOrganisationDocumentBranding(organisationId);
+  return branding.organisationName;
 };

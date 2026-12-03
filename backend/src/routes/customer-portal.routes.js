@@ -19,19 +19,6 @@ import {
   updateCustomerProfile
 } from "../controllers/customer-portal.controller.js";
 import {
-  cancelCustomerSubscription,
-  createCustomerSubscriptionCheckout,
-  disableCustomerSubscriptionAutoRenew,
-  enableCustomerSubscriptionAutoRenew,
-  getCustomerSubscriptionBilling,
-  getCustomerSubscriptionInvoicePdf,
-  getCustomerSubscriptionHistoryPdf,
-  getCustomerSubscriptionPaymentPdf,
-  getCustomerSubscriptionReceiptPdf,
-  getCustomerSubscriptions,
-  verifyCustomerSubscriptionCheckout
-} from "../controllers/customer-subscription.controller.js";
-import {
   denyCustomerOrganizationSubscriptionAccess
 } from "../controllers/customer-organization-subscription.controller.js";
 
@@ -46,6 +33,9 @@ const customerAssistantLimit = rateLimit({
 
 router.use(customerAuthMiddleware);
 router.use("/organization-subscription", denyCustomerOrganizationSubscriptionAccess);
+router.use("/subscriptions", (_req, res) =>
+  res.status(404).json({ success: false, message: "Not found." })
+);
 router.get("/profile", getCustomerProfile);
 router.patch("/profile", updateCustomerProfile);
 router.patch("/profile/password", changeCustomerPassword);
@@ -57,23 +47,6 @@ router.get("/receipts/:receiptId/pdf", getCustomerReceiptPdf);
 router.get("/notifications", getCustomerNotifications);
 router.patch("/notifications/read-all", markAllCustomerNotificationsRead);
 router.patch("/notifications/:notificationId/read", markCustomerNotificationRead);
-router.get("/subscriptions", getCustomerSubscriptions);
-router.post("/subscriptions/checkout", createCustomerSubscriptionCheckout);
-router.post("/subscriptions/verify", verifyCustomerSubscriptionCheckout);
-router.post(
-  "/subscriptions/:subscriptionId/enable-auto-renew",
-  enableCustomerSubscriptionAutoRenew
-);
-router.post(
-  "/subscriptions/:subscriptionId/disable-auto-renew",
-  disableCustomerSubscriptionAutoRenew
-);
-router.post("/subscriptions/:subscriptionId/cancel", cancelCustomerSubscription);
-router.get("/subscriptions/billing", getCustomerSubscriptionBilling);
-router.get("/subscriptions/billing-history/pdf", getCustomerSubscriptionHistoryPdf);
-router.get("/subscriptions/payments/:paymentId/pdf", getCustomerSubscriptionPaymentPdf);
-router.get("/subscriptions/invoices/:invoiceId/pdf", getCustomerSubscriptionInvoicePdf);
-router.get("/subscriptions/receipts/:receiptId/pdf", getCustomerSubscriptionReceiptPdf);
 router.get("/assistant/history", customerAssistantLimit, getCustomerAssistantHistory);
 router.post("/assistant/chat", customerAssistantLimit, answerCustomerAssistant);
 

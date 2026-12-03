@@ -1,7 +1,6 @@
 import ThemeToggle from './components/ThemeToggle';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { apiDownload, apiRequest } from './services/api';
-import { billingHistoryDocumentDownload } from './services/subscription-billing-documents';
 import { getStaffLoginErrorMessage, validateStaffLogin } from './services/staff-login';
 import { getThemeClasses } from './theme';
 import { resolveDashboardDateRange } from './services/dashboard-date-range';
@@ -43,7 +42,7 @@ import {
   FileSpreadsheet, BarChart3, Plus, CheckCircle2,
   Mail, Send, X,
   Eye, EyeOff, Building2, CreditCard, Download,
-  RefreshCw, AlertCircle, DollarSign, Trash2
+  RefreshCw, AlertCircle, DollarSign, Trash2, LifeBuoy
 } from 'lucide-react';
 
 const CustomerAuth = lazy(() => import('./components/CustomerAuth'));
@@ -56,6 +55,7 @@ const OrganizationSubscriptionPlans = lazy(
 const OrganizationCustomerPlanManager = lazy(
   () => import('./components/OrganizationCustomerPlanManager')
 );
+const BusinessSupport = lazy(() => import('./components/BusinessSupport'));
 
 const todayISO = () => new Date().toISOString().slice(0, 10);
 const INITIAL_DASHBOARD_TODAY = todayISO();
@@ -586,6 +586,7 @@ const [staffSessionActive, setStaffSessionActive] = useState(false);
 });
   // Navigation & UI States
   const [activeModule, setActiveModule] = useState('dashboard');
+  const [customerWorkspaceSection, setCustomerWorkspaceSection] = useState('directory');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState(null);
   const handleStaffLogin = async (e) => {
@@ -690,8 +691,6 @@ const handleOrganizationRegistration = async (event) => {
     mode: null,
   });
   const [currentSubscription, setCurrentSubscription] = useState(null);
-  const [subscriptionUsage, setSubscriptionUsage] = useState(null);
-  const [billingHistory, setBillingHistory] = useState([]);
   const [subscriptionBillingCycle, setSubscriptionBillingCycle] = useState('MONTHLY');
   const approvedSubscriptionBillingCycles = useMemo(
     () => getApprovedSubscriptionBillingCycles(
@@ -1071,7 +1070,6 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
   const [showCommunicationForm, setShowCommunicationForm] = useState(false);
   const [csvImportPreview, setCsvImportPreview] = useState(false);
   const [statementCustomerId, setStatementCustomerId] = useState('');
-  const [activePlan, setActivePlan] = useState('');
 
   useEffect(() => {
     if (staffResetFlowRef.current) removeStaffPasswordResetFragment();
@@ -1367,8 +1365,7 @@ const [editingCustomerId, setEditingCustomerId] = useState(null);
     setSubscriptionPlans([]);
     setRazorpayBillingConfiguration({ available: false, mode: null });
     setCurrentSubscription(null);
-    setSubscriptionUsage(null);
-    setBillingHistory([]);
+    setCustomerWorkspaceSection('directory');
     setBackendDashboard(null);
     setBackendAgeing(null);
     setReportData(null);
@@ -1775,37 +1772,12 @@ setRcpForm((prev) => ({
 
     const loadSubscription = async () => {
       if (!canAccessOrganizationBillingPortal(currentRole)) {
-        setBillingHistory([]);
         setCurrentSubscription(null);
-        setSubscriptionUsage(null);
-        setActivePlan('');
         return;
       }
 
       try {
-        const historyResponse = await apiRequest('/api/subscriptions/billing/history', {
-        });
-        if (!Array.isArray(historyResponse?.invoices)) {
-          throw new TypeError('Subscription billing history API returned an invalid response.');
-        }
-        if (active) setBillingHistory(historyResponse.invoices);
-      } catch (error) {
-        if (active) {
-          setBillingHistory([]);
-          if (error.status !== 403) {
-            console.error('Billing history request failed:', error);
-            setDataLoadError('Subscription billing history could not be loaded. Check the backend connection and refresh.');
-          }
-        }
-      }
-
-      try {
-        const [subscriptionResponse, usageResponse] = await Promise.all([
-          apiRequest('/api/subscriptions/current', {
-          }),
-          apiRequest('/api/subscriptions/usage', {
-          }),
-        ]);
+        const subscriptionResponse = await apiRequest('/api/subscriptions/current', {});
         if (active) {
           const subscription = subscriptionResponse?.subscription;
           setCurrentSubscription(
@@ -1813,18 +1785,10 @@ setRcpForm((prev) => ({
               ? subscription
               : null
           );
-          setActivePlan(subscription?.plan?.name || '');
-          const usage = usageResponse?.usage;
-          setSubscriptionUsage(
-            usage && typeof usage === 'object' && !Array.isArray(usage)
-              ? usage
-              : null
-          );
         }
       } catch (error) {
         if (!active) return;
         setCurrentSubscription(null);
-        setSubscriptionUsage(null);
         if (error.status !== 404 && error.status !== 403) {
           console.error('Subscription data request failed:', error);
           setDataLoadError('Subscription details could not be loaded. Check the backend connection and refresh.');
@@ -2571,16 +2535,6 @@ const downloadProtectedFile = async (
   }
 };
 
-const handleBillingHistoryDocumentDownload = async (invoice, documentType) => {
-  const documentLabel = documentType === 'receipt' ? 'subscription receipt' : 'subscription invoice';
-  try {
-    const download = billingHistoryDocumentDownload(invoice, documentType);
-    await downloadProtectedFile(download.endpoint, download.filename, false, 'application/pdf');
-  } catch (error) {
-    showToast(error?.message || `Unable to download the ${documentLabel}.`);
-  }
-};
-
 const handleDownloadReceipt = async (receipt, print = false) => {
   try {
     const receiptName = receipt.receiptNumber || receipt.id;
@@ -2747,38 +2701,18 @@ const handlePrintStatement = async () => {
   }
 };
 
-const refreshBillingDetails = async () => {
-  const historyResponse = await apiRequest('/api/subscriptions/billing/history', {
-  });
-  if (!Array.isArray(historyResponse?.invoices)) {
-    throw new TypeError('Subscription billing history API returned an invalid response.');
-  }
-  setBillingHistory(historyResponse.invoices);
-
+const refreshOrganizationSubscription = async () => {
   try {
-    const [subscriptionResponse, usageResponse] = await Promise.all([
-      apiRequest('/api/subscriptions/current', {
-      }),
-      apiRequest('/api/subscriptions/usage', {
-      }),
-    ]);
+    const subscriptionResponse = await apiRequest('/api/subscriptions/current', {});
     const subscription = subscriptionResponse?.subscription;
     setCurrentSubscription(
       subscription && typeof subscription === 'object' && !Array.isArray(subscription)
         ? subscription
         : null
     );
-    setActivePlan(subscription?.plan?.name || '');
-    const usage = usageResponse?.usage;
-    setSubscriptionUsage(
-      usage && typeof usage === 'object' && !Array.isArray(usage)
-        ? usage
-        : null
-    );
   } catch (error) {
     if (error.status !== 404) throw error;
     setCurrentSubscription(null);
-    setSubscriptionUsage(null);
   }
 };
 
@@ -2877,8 +2811,8 @@ const handleSubscriptionCheckout = async (
               ...gatewayPayment,
             }),
           });
-          await refreshBillingDetails();
-          showToast('Payment verified. Subscription billing history updated.');
+          await refreshOrganizationSubscription();
+          showToast('Payment verified. Your organization subscription has been updated.');
         } catch (error) {
           console.error('Subscription payment verification failed:', error);
           showToast(error.message || 'Unable to verify the subscription payment.');
@@ -2914,7 +2848,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
         body: JSON.stringify({}),
       }
     );
-    await refreshBillingDetails();
+    await refreshOrganizationSubscription();
     showToast(response.message);
   } catch (error) {
     console.error('Organization auto-renew update failed:', error);
@@ -3621,10 +3555,10 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
     { id: 'communications', label: 'Email Communication', icon: MessageSquare },
     { id: 'statements', label: 'Customer Statements', icon: FileSpreadsheet },
     { id: 'reports', label: 'Reports & Analytics', icon: BarChart3 },
-    { id: 'billing', label: 'Subscription & Billing', icon: CreditCard },
+    { id: 'support', label: 'Support', icon: LifeBuoy },
     {
       id: 'organization-plans',
-      label: 'Subscription Plans',
+      label: 'Plans & Upgrade',
       icon: CreditCard,
       allowedRoles: ['ADMIN', 'OWNER'],
     },
@@ -4425,98 +4359,150 @@ secondaryColor={orgSettings.secondaryColor}
 
           {/* MODULE 3: CUSTOMERS DIRECTORY */}
           {activeModule === 'customers' && (
-            <div className={`p-5 rounded-2xl border overflow-x-auto ${bgCard}`}>
-              <div className="flex items-center justify-between mb-4">
+            <div className="space-y-5">
+              <div className={`flex flex-col gap-3 rounded-2xl border p-4 sm:flex-row sm:items-center sm:justify-between ${bgCard}`}>
                 <div>
-                  <h2 className="text-lg font-bold">Customer Master & Credit Risk Directory</h2>
-                  <p className={`text-xs ${textMuted}`}>Click any customer to inspect full ledger exposure and profile drawer.</p>
+                  <h2 className="text-base font-bold">Customers</h2>
+                  <p className={`mt-1 text-xs ${textMuted}`}>
+                    CRM customer records and customer-facing plans for this organization.
+                  </p>
                 </div>
-                           </div>
-              <button
-                onClick={() => setNewCustomerModal(true)}
-                className="px-4 py-2 rounded-xl bg-[#E50914] text-white text-xs font-bold mb-4"
-              >
-                + Add Customer
-              </button>
-              <DataTableTools
-                rows={customers}
-                searchLabel="customers"
-                getSearchText={(customer) => [
-                  customer.id,
-                  customer.name,
-                  customer.contactPerson,
-                  customer.email,
-                  customer.phone,
-                ].join(' ')}
-                filters={[
-                  { key: 'riskRating', label: 'risk rating', getValue: (customer) => customer.riskRating },
-                  { key: 'branch', label: 'branch', getValue: (customer) => customer.branch },
-                ]}
-                loading={isLoadingData}
-                emptyText="No customers were returned by the backend."
-              >
-                {({ rows: pageCustomers, emptyMessage }) => (
-                  <table className="w-full text-left text-xs min-w-[700px]">
-                    <thead>
-                      <tr className={`border-b ${borderSubtle} ${textMuted}`}>
-                        <th className="pb-3">Customer ID</th>
-                        <th className="pb-3">Account Name</th>
-                        <th className="pb-3">Contact</th>
-                        <th className="pb-3">Credit Limit</th>
-                        <th className="pb-3">Total Outstanding</th>
-                        <th className="pb-3">Risk Rating</th>
-                        <th className="pb-3">Action</th>
-                      </tr>
-                    </thead>
-                    <tbody className={`divide-y ${borderSubtle}`}>
-                      {pageCustomers.map((c) => {
-                        const out = enrichedInvoices
-                          .filter((i) => i.customerId === c.id)
-                          .reduce((s, i) => s + i.outstanding, 0);
-                        return (
-                          <tr key={c.id} className="hover:bg-[#E50914]/5">
-                            <td className="py-3 font-mono font-semibold">{c.id}</td>
-                            <td className="py-3 font-bold">{c.name}</td>
-                            <td className="py-3">
-                              <div>{c.contactPerson}</div>
-                              <div className={`text-[10px] ${textMuted}`}>{c.phone}</div>
-                            </td>
-                            <td className="py-3">{formatINR(c.creditLimit)}</td>
-                            <td className="py-3 font-bold text-[#E50914]">{formatINR(out)}</td>
-                            <td className="py-3">
-                              <span
-                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                                  c.riskRating === 'Low'
-                                    ? 'bg-emerald-500/15 text-emerald-400'
-                                    : c.riskRating === 'Medium'
-                                    ? 'bg-amber-500/15 text-amber-400'
-                                    : 'bg-[#E50914]/15 text-[#E50914]'
-                                }`}
-                              >
-                                {c.riskRating}
-                              </span>
-                            </td>
-                            <td className="py-3">
-                              <button
-                                onClick={() => {
-                                  setSelectedCustomerDrawer(c);
-                                  setIsCustomerDrawerOpen(true);
-                                }}
-                                className="px-3 py-1 rounded-lg bg-[#E50914] text-white text-[11px] font-semibold"
-                              >
-                                Open Profile
-                              </button>
-                            </td>
+                <div className="flex flex-wrap gap-2" role="tablist" aria-label="Customer workspace">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={customerWorkspaceSection === 'directory'}
+                    onClick={() => setCustomerWorkspaceSection('directory')}
+                    className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                      customerWorkspaceSection === 'directory'
+                        ? 'border-[#E50914] bg-[#E50914]/10 text-[#E50914]'
+                        : bgSurface
+                    }`}
+                  >
+                    Customer Directory
+                  </button>
+                  {isOrganisationAdmin && (
+                    <button
+                      type="button"
+                      role="tab"
+                      aria-selected={customerWorkspaceSection === 'crm-plans'}
+                      onClick={() => setCustomerWorkspaceSection('crm-plans')}
+                      className={`rounded-xl border px-3 py-2 text-xs font-semibold ${
+                        customerWorkspaceSection === 'crm-plans'
+                          ? 'border-[#E50914] bg-[#E50914]/10 text-[#E50914]'
+                          : bgSurface
+                      }`}
+                    >
+                      CRM Customer Plans
+                    </button>
+                  )}
+                </div>
+              </div>
+              {customerWorkspaceSection === 'crm-plans' && isOrganisationAdmin ? (
+                <Suspense fallback={<div className={`rounded-2xl border p-5 text-xs ${bgCard} ${textMuted}`} role="status">Loading CRM customer plans…</div>}>
+                  <OrganizationCustomerPlanManager
+                    role={currentRole}
+                    active={activeModule === 'customers' && customerWorkspaceSection === 'crm-plans'}
+                    bgCard={bgCard}
+                    bgSurface={bgSurface}
+                    textMuted={textMuted}
+                  />
+                </Suspense>
+              ) : (
+                <div className={`p-5 rounded-2xl border overflow-x-auto ${bgCard}`}>
+                  <div className="flex items-center justify-between mb-4">
+                    <div>
+                      <h2 className="text-lg font-bold">Customer Master & Credit Risk Directory</h2>
+                      <p className={`text-xs ${textMuted}`}>Click any customer to inspect full ledger exposure and profile drawer.</p>
+                    </div>
+                  </div>
+                  <button
+                    onClick={() => setNewCustomerModal(true)}
+                    className="px-4 py-2 rounded-xl bg-[#E50914] text-white text-xs font-bold mb-4"
+                  >
+                    + Add Customer
+                  </button>
+                  <DataTableTools
+                    rows={customers}
+                    searchLabel="customers"
+                    getSearchText={(customer) => [
+                      customer.id,
+                      customer.name,
+                      customer.contactPerson,
+                      customer.email,
+                      customer.phone,
+                    ].join(' ')}
+                    filters={[
+                      { key: 'riskRating', label: 'risk rating', getValue: (customer) => customer.riskRating },
+                      { key: 'branch', label: 'branch', getValue: (customer) => customer.branch },
+                    ]}
+                    loading={isLoadingData}
+                    emptyText="No customers were returned by the backend."
+                  >
+                    {({ rows: pageCustomers, emptyMessage }) => (
+                      <table className="w-full text-left text-xs min-w-[700px]">
+                        <thead>
+                          <tr className={`border-b ${borderSubtle} ${textMuted}`}>
+                            <th className="pb-3">Customer ID</th>
+                            <th className="pb-3">Account Name</th>
+                            <th className="pb-3">Contact</th>
+                            <th className="pb-3">Credit Limit</th>
+                            <th className="pb-3">Total Outstanding</th>
+                            <th className="pb-3">Risk Rating</th>
+                            <th className="pb-3">Action</th>
                           </tr>
-                        );
-                      })}
-                      {!pageCustomers.length && (
-                        <tr><td colSpan="7" className={`py-5 text-center ${textMuted}`}>{emptyMessage}</td></tr>
-                      )}
-                    </tbody>
-                  </table>
-                )}
-              </DataTableTools>
+                        </thead>
+                        <tbody className={`divide-y ${borderSubtle}`}>
+                          {pageCustomers.map((c) => {
+                            const out = enrichedInvoices
+                              .filter((i) => i.customerId === c.id)
+                              .reduce((s, i) => s + i.outstanding, 0);
+                            return (
+                              <tr key={c.id} className="hover:bg-[#E50914]/5">
+                                <td className="py-3 font-mono font-semibold">{c.id}</td>
+                                <td className="py-3 font-bold">{c.name}</td>
+                                <td className="py-3">
+                                  <div>{c.contactPerson}</div>
+                                  <div className={`text-[10px] ${textMuted}`}>{c.phone}</div>
+                                </td>
+                                <td className="py-3">{formatINR(c.creditLimit)}</td>
+                                <td className="py-3 font-bold text-[#E50914]">{formatINR(out)}</td>
+                                <td className="py-3">
+                                  <span
+                                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                                      c.riskRating === 'Low'
+                                        ? 'bg-emerald-500/15 text-emerald-400'
+                                        : c.riskRating === 'Medium'
+                                        ? 'bg-amber-500/15 text-amber-400'
+                                        : 'bg-[#E50914]/15 text-[#E50914]'
+                                    }`}
+                                  >
+                                    {c.riskRating}
+                                  </span>
+                                </td>
+                                <td className="py-3">
+                                  <button
+                                    onClick={() => {
+                                      setSelectedCustomerDrawer(c);
+                                      setIsCustomerDrawerOpen(true);
+                                    }}
+                                    className="px-3 py-1 rounded-lg bg-[#E50914] text-white text-[11px] font-semibold"
+                                  >
+                                    Open Profile
+                                  </button>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                          {!pageCustomers.length && (
+                            <tr><td colSpan="7" className={`py-5 text-center ${textMuted}`}>{emptyMessage}</td></tr>
+                          )}
+                        </tbody>
+                      </table>
+                    )}
+                  </DataTableTools>
+                </div>
+              )}
             </div>
           )}
 
@@ -5726,6 +5712,12 @@ secondaryColor={orgSettings.secondaryColor}
             </div>
           )}
 
+          {activeModule === 'support' && (
+            <Suspense fallback={<div className={`rounded-2xl border p-5 text-xs ${bgCard} ${textMuted}`} role="status">Loading Business Support…</div>}>
+              <BusinessSupport bgCard={bgCard} bgSurface={bgSurface} textMuted={textMuted} />
+            </Suspense>
+          )}
+
           {/* MODULE 13: REPORTS & ANALYTICS */}
           {activeModule === 'reports' && (
             <div className={`space-y-5 rounded-2xl border p-5 ${bgCard}`}>
@@ -5790,153 +5782,6 @@ secondaryColor={orgSettings.secondaryColor}
                   </DataTableTools>
                 </div>
               )}
-            </div>
-          )}
-
-          {/* MODULE 14: SUBSCRIPTION & BILLING */}
-          {activeModule === 'billing' && (
-            <div className="space-y-6">
-              <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-                <div>
-                  <h2 className="text-2xl font-extrabold">Subscription & Billing</h2>
-                  <p className={'text-sm mt-1 ' + textMuted}>Management-approved plans, renewal dates, usage and billing documents.</p>
-                </div>
-                <span className={'px-4 py-2 rounded-xl text-xs font-bold ' + (currentSubscription ? 'bg-emerald-500/10 text-emerald-500' : 'bg-amber-500/10 text-amber-400')}>
-                  {currentSubscription ? currentSubscription.status : 'NO ACTIVE SUBSCRIPTION'}
-                </span>
-              </div>
-
-              <div className={'rounded-2xl p-6 border border-[#E50914]/40 ' + bgCard}>
-                <p className={'text-xs font-bold uppercase tracking-wider ' + textMuted}>Current Subscription</p>
-                <h3 className="text-3xl font-extrabold mt-2">{currentSubscription?.plan?.name || 'No plan assigned'}</h3>
-                <p className={'text-sm mt-2 ' + textMuted}>
-                  {currentSubscription
-                    ? `${typeof currentSubscription.billingCycle === 'string' ? `${currentSubscription.billingCycle.toLowerCase()} billing` : 'Billing cycle unavailable'}${currentSubscription.billingAmount != null && Number.isFinite(Number(currentSubscription.billingAmount)) ? ` · ${currentSubscription.currency || 'INR'} ${Number(currentSubscription.billingAmount).toFixed(2)}` : ''}`
-                    : 'No active organization subscription. Use Subscription Plans to review available plans.'}
-                </p>
-                {currentSubscription?.endsAt && (
-                  <p className={'text-sm mt-2 ' + textMuted}>
-                    Expires / renews: {new Date(currentSubscription.endsAt).toLocaleDateString()}
-                  </p>
-                )}
-                {canAccessOrganizationBillingPortal(currentRole) && (
-                  <button
-                    type="button"
-                    onClick={() => setActiveModule('organization-plans')}
-                    className="mt-4 rounded-xl bg-[#E50914] px-4 py-2.5 text-xs font-bold text-white"
-                  >
-                    View subscription plans
-                  </button>
-                )}
-              </div>
-
-              <div>
-                <h3 className="text-lg font-bold mb-3">Usage Overview</h3>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  {[
-                    { label: 'Users', value: subscriptionUsage?.users },
-                    { label: 'Customers', value: subscriptionUsage?.customers },
-                    { label: 'Invoices This Month', value: subscriptionUsage?.monthlyInvoices },
-                  ].map((item) => (
-                    <div key={item.label} className={'p-5 rounded-2xl border ' + bgCard}>
-                      <p className={'text-xs font-semibold ' + textMuted}>{item.label}</p>
-                      <p className="text-lg font-bold mt-3">
-                        {!item.value
-                          ? 'Unavailable'
-                          : !item.value.configured
-                            ? `${item.value.used} · limits pending approval`
-                            : `${item.value.used} / ${item.value.unlimited ? 'Unlimited' : item.value.limit}`}
-                      </p>
-                      {item.value?.configured && !item.value.unlimited && (
-                        <p className={'text-[10px] mt-1 ' + textMuted}>{item.value.remaining} remaining</p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {currentRole === 'SUPER_ADMIN' && (
-                <section className={'rounded-2xl border p-5 ' + bgCard} role="status">
-                  <h3 className="text-lg font-bold">Global plan configuration is restricted</h3>
-                  <p className={'mt-2 text-xs ' + textMuted}>
-                    Staff accounts, including legacy SUPER_ADMIN accounts, cannot manage platform plans. This access is reserved for the separate Platform Admin Portal. Existing staff accounts are not converted.
-                  </p>
-                </section>
-              )}
-
-              <Suspense fallback={<div className={`rounded-2xl border p-5 text-xs ${bgCard} ${textMuted}`} role="status">Loading customer plans…</div>}>
-                <OrganizationCustomerPlanManager
-                  role={currentRole}
-                  active={activeModule === 'billing'}
-                  bgCard={bgCard}
-                  bgSurface={bgSurface}
-                  textMuted={textMuted}
-                />
-              </Suspense>
-
-              <div className={'rounded-2xl border p-5 ' + bgCard}>
-                <h3 className="text-lg font-bold">Billing History</h3>
-                <DataTableTools
-                  rows={billingHistory}
-                  searchLabel="billing history"
-                  getSearchText={(invoice) => [
-                    invoice.invoiceNumber,
-                    invoice.planName,
-                    invoice.billingCycle,
-                    invoice.periodStart,
-                    invoice.periodEnd,
-                  ].join(' ')}
-                  loading={isLoadingData}
-                  emptyText="No subscription invoices yet."
-                >
-                  {({ rows: pageBillingHistory, emptyMessage }) => (
-                    <div className="mt-3 overflow-x-auto">
-                    <table className="w-full text-left text-xs">
-                      <thead><tr className={textMuted}><th className="p-2">Invoice</th><th className="p-2">Plan</th><th className="p-2">Period</th><th className="p-2">Amount</th><th className="p-2">Document</th></tr></thead>
-                      <tbody>
-                        {pageBillingHistory.map((invoice) => (
-                          <tr key={invoice.id} className="border-t border-gray-500/20">
-                            <td className="p-2">{invoice.invoiceNumber}</td>
-                            <td className="p-2">{invoice.planName} ({invoice.billingCycle.toLowerCase()})</td>
-                            <td className="p-2">{new Date(invoice.periodStart).toLocaleDateString()} – {new Date(invoice.periodEnd).toLocaleDateString()}</td>
-                            <td className="p-2">{invoice.currency} {Number(invoice.amount).toFixed(2)}</td>
-                            <td className="p-2">
-                              <div className="flex flex-wrap gap-3">
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    void handleBillingHistoryDocumentDownload(invoice, 'receipt');
-                                  }}
-                                  className="font-bold text-[#E50914]"
-                                >
-                                  Receipt PDF
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={(event) => {
-                                    event.preventDefault();
-                                    event.stopPropagation();
-                                    void handleBillingHistoryDocumentDownload(invoice, 'invoice');
-                                  }}
-                                  className="font-bold text-[#14213d]"
-                                >
-                                  Invoice PDF
-                                </button>
-                              </div>
-                            </td>
-                          </tr>
-                        ))}
-                        {!pageBillingHistory.length && (
-                          <tr><td className={`p-4 ${textMuted}`} colSpan="5">{emptyMessage}</td></tr>
-                        )}
-                      </tbody>
-                    </table>
-                  </div>
-                  )}
-                </DataTableTools>
-              </div>
             </div>
           )}
 

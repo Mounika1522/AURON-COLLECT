@@ -11,6 +11,7 @@ export const PLATFORM_ADMIN_MODULES = Object.freeze([
   { id: "notifications", slug: "notifications", label: "Notifications", permission: "notifications.read" },
   { id: "settings", slug: "settings", label: "Platform Settings", permission: "settings.read" },
   { id: "profile", slug: "profile", label: "Admin Profile & Security", permission: "profile.read" },
+  { id: "support", slug: "support", label: "Support Management", permission: "support.read" },
 ]);
 
 export const isPlatformAdminPath = (pathname = "") =>

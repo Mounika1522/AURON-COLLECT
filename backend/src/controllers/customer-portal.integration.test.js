@@ -7,7 +7,9 @@ import { Prisma } from "@prisma/client";
 import prisma from "../config/prisma.js";
 import customerAuthRoutes from "../routes/customer-auth.routes.js";
 import customerPortalRoutes from "../routes/customer-portal.routes.js";
+import customerSubscriptionPlanRoutes from "../routes/customer-subscription-plan.routes.js";
 import customerRoutes from "../routes/customer.routes.js";
+import subscriptionRoutes from "../routes/subscription.routes.js";
 import { hashCustomerEmailOtp } from "../services/customer-email-otp.js";
 import {
   notifyCustomerInvoice,
@@ -21,6 +23,8 @@ const app = express();
 app.use(express.json());
 app.use("/api/customer-auth", customerAuthRoutes);
 app.use("/api/customer-portal", customerPortalRoutes);
+app.use("/api/subscriptions", subscriptionRoutes);
+app.use("/api/customer-subscription-plans", customerSubscriptionPlanRoutes);
 
 const authCookieFrom = (response, name) => {
   const combinedCookies = response.headers.get("set-cookie") || "";
@@ -329,6 +333,7 @@ test("customer portal registration, verification, isolation, password reset, and
     const token = authCookieFrom(login, "auron_customer_session");
     assert.match(token || "", /^auron_customer_session=/);
     assert.equal(user.customerId, customer.id);
+    const customerJwt = decodeURIComponent(token.slice(token.indexOf("=") + 1));
 
     customerPlans.push(
       await prisma.customerSubscriptionPlan.create({
@@ -409,18 +414,56 @@ test("customer portal registration, verification, isolation, password reset, and
       });
     }
 
+    const customerSubscriptionRequests = [
+      () => get("/api/customer-portal/subscriptions"),
+      () => get("/api/customer-portal/subscriptions/billing"),
+      () => get("/api/customer-portal/subscriptions/billing-history/pdf"),
+      () => get("/api/customer-portal/subscriptions/invoices/not-a-real-invoice/pdf"),
+      () => get("/api/customer-portal/subscriptions/payments/not-a-real-payment/pdf"),
+      () => get("/api/customer-portal/subscriptions/receipts/not-a-real-receipt/pdf"),
+      () => post("/api/customer-portal/subscriptions/checkout", {
+        planId: customerPlans[0].id,
+        billingCycle: "MONTHLY"
+      }, token),
+      () => post("/api/customer-portal/subscriptions/verify", {
+        razorpay_order_id: "not-a-real-order",
+        razorpay_payment_id: "not-a-real-payment",
+        razorpay_signature: "not-a-real-signature"
+      }, token),
+      () => post("/api/customer-portal/subscriptions/not-a-real-subscription/cancel", {}, token),
+      () => post("/api/customer-portal/subscriptions/not-a-real-subscription/enable-auto-renew", {}, token),
+      () => post("/api/customer-portal/subscriptions/not-a-real-subscription/disable-auto-renew", {}, token)
+    ];
+    assert.equal(customerPlans.length, 2);
+    for (const requestCustomerSubscription of customerSubscriptionRequests) {
+      const response = await requestCustomerSubscription();
+      assert.equal(response.status, 404);
+      assert.deepEqual(await response.json(), {
+        success: false,
+        message: "Not found."
+      });
+    }
+
+    for (const path of [
+      "/api/subscriptions/plans",
+      "/api/subscriptions/current",
+      "/api/subscriptions/usage",
+      "/api/subscriptions/billing/history",
+      "/api/subscriptions/billing/invoices/not-a-real-invoice/pdf",
+      "/api/subscriptions/billing/invoices/not-a-real-invoice/receipt.pdf",
+      "/api/customer-subscription-plans"
+    ]) {
+      const response = await fetch(`${baseUrl}${path}`, {
+        headers: { Authorization: `Bearer ${customerJwt}` }
+      });
+      assert.equal(response.status, 401, `customer token must be denied at ${path}`);
+    }
+
     const profile = await get("/api/customer-portal/profile");
     assert.equal(profile.status, 200);
     const profileData = await profile.json();
     assert.equal(profileData.profile.customer.id, customer.id);
     assert.equal(profileData.profile.timeZone, "Asia/Kolkata");
-
-    const subscriptionPlans = await get("/api/customer-portal/subscriptions");
-    const subscriptionPlanData = await subscriptionPlans.json();
-    assert.deepEqual(subscriptionPlanData.plans.map((plan) => plan.id), [customerPlans[0].id]);
-    assert.equal(subscriptionPlanData.plans[0].quarterlyPrice, 275);
-    assert.deepEqual(subscriptionPlanData.plans[0].features, ["Business support"]);
-    assert.deepEqual(subscriptionPlanData.plans[0].usageLimits, { seats: 5 });
 
     const dashboard = await get("/api/customer-portal/dashboard");
     const dashboardData = await dashboard.json();

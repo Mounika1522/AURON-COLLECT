@@ -5,6 +5,7 @@ import {
   buildRecurringPaymentRequest,
   buildTokenizedCheckoutOptions,
   getRenewalFailureState,
+  getSubscriptionRenewalPrice,
   isRenewalDue,
   MAX_RENEWAL_ATTEMPTS,
   RENEWAL_RETRY_DELAY_DAYS
@@ -97,6 +98,34 @@ test("renewal failures retry after three days and disable auto-renew on the thir
     subscriptionStatus: "PAST_DUE"
   });
   assert.throws(() => getRenewalFailureState(0, now), TypeError);
+});
+
+test("renewals use the subscription price snapshot before current plan pricing", () => {
+  assert.equal(
+    String(getSubscriptionRenewalPrice(
+      {
+        billingAmount: "1249.00",
+        billingCycle: "MONTHLY",
+        plan: { monthlyPrice: "1499.00" }
+      },
+      "999.00"
+    )),
+    "1249.00"
+  );
+  assert.equal(
+    String(getSubscriptionRenewalPrice(
+      { billingCycle: "YEARLY", plan: { yearlyPrice: "12000.00" } },
+      null
+    )),
+    "12000.00"
+  );
+  assert.throws(
+    () => getSubscriptionRenewalPrice(
+      { billingCycle: "MONTHLY", plan: { monthlyPrice: null } },
+      null
+    ),
+    /approved renewal price/
+  );
 });
 
 test("a renewal is due only for an active, enabled subscription with saved Razorpay credentials", () => {

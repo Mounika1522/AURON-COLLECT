@@ -1,7 +1,15 @@
 import prisma from "../config/prisma.js";
 import { customerEmailTemplate } from "./customer-email-templates.js";
 import { sendTrackedCustomerEmail, sendTrackedReminderEmail } from "./customer-email-delivery.service.js";
-import { buildCustomerReceiptPdf, getCustomerReceiptPdfFilename } from "./customer-receipt-pdf.service.js";
+import {
+  buildCustomerReceiptPdf,
+  getBusinessReceiptPdfFilename
+} from "./customer-receipt-pdf.service.js";
+import {
+  buildCustomerInvoicePdf,
+  getCustomerInvoicePdfFilename
+} from "./customer-invoice-pdf.service.js";
+import { loadOrganisationDocumentBranding } from "./organisation-document-branding.service.js";
 import { getInvoiceOutstanding } from "./reminder.service.js";
 
 const toAmount = (value) => Number(value || 0).toFixed(2);
@@ -101,25 +109,68 @@ const sendForCustomerEvent = async ({
 export const notifyCustomerInvoice = async (
   invoice,
   eventType = "INVOICE_GENERATED",
-  dependencies
+  {
+    db = prisma,
+    deliver = sendTrackedCustomerEmail,
+    buildInvoicePdf = buildCustomerInvoicePdf,
+    loadBranding = loadOrganisationDocumentBranding
+  } = {}
 ) => {
   const generated = eventType === "INVOICE_GENERATED";
+  const documentInvoice = await db.invoice.findFirst({
+    where: { id: invoice.id, organisationId: invoice.organisationId },
+    include: {
+      customer: {
+        select: {
+          id: true,
+          customerCode: true,
+          name: true,
+          email: true,
+          phone: true,
+          billingAddress: true,
+          taxRegistration: true
+        }
+      },
+      allocations: {
+        where: {
+          status: "POSTED",
+          reversedAt: null,
+          receipt: { status: "POSTED" }
+        },
+        select: { amount: true }
+      },
+      creditAdjustments: {
+        where: { status: "APPROVED" },
+        select: { amount: true }
+      }
+    }
+  });
+  if (!documentInvoice) {
+    throw new Error("Invoice could not be loaded for customer document delivery.");
+  }
+  const branding = await loadBranding(documentInvoice.organisationId);
+  const pdfBytes = await buildInvoicePdf(documentInvoice, branding);
   return sendForCustomerEvent({
-    customerId: invoice.customerId,
-    organisationId: invoice.organisationId,
+    customerId: documentInvoice.customerId,
+    organisationId: documentInvoice.organisationId,
     eventType,
     title: generated ? "New invoice generated" : "Invoice updated",
     message: generated
-      ? `Invoice ${invoice.invoiceNumber} is available.`
-      : `Invoice ${invoice.invoiceNumber} was updated.`,
-    invoiceId: invoice.id,
+      ? `Invoice ${documentInvoice.invoiceNumber} is available.`
+      : `Invoice ${documentInvoice.invoiceNumber} was updated.`,
+    invoiceId: documentInvoice.id,
+    attachments: [{
+      filename: getCustomerInvoicePdfFilename(documentInvoice.invoiceNumber),
+      content: Buffer.from(pdfBytes),
+      contentType: "application/pdf"
+    }],
     templateData: {
-      invoiceNumber: invoice.invoiceNumber,
-      currency: invoice.currency,
-      amount: toAmount(invoice.total),
-      dueDate: new Date(invoice.dueDate).toLocaleDateString("en-GB")
+      invoiceNumber: documentInvoice.invoiceNumber,
+      currency: documentInvoice.currency,
+      amount: toAmount(documentInvoice.total),
+      dueDate: new Date(documentInvoice.dueDate).toLocaleDateString("en-GB")
     }
-  }, dependencies);
+  }, { db, deliver });
 };
 
 const receiptPdfQuery = {
@@ -191,7 +242,7 @@ export const notifyCustomerPayment = async (
     message: `Payment ${postedReceipt.receiptNumber} was recorded.`,
     receiptId: postedReceipt.id,
     attachments: [{
-      filename: getCustomerReceiptPdfFilename(postedReceipt.receiptNumber),
+      filename: getBusinessReceiptPdfFilename(postedReceipt.receiptNumber),
       content: Buffer.from(pdfBytes),
       contentType: "application/pdf"
     }],

@@ -5,6 +5,11 @@ export const PLATFORM_ADMIN_JWT_ISSUER = "alpha-auron-platform-admin";
 export const PLATFORM_ADMIN_JWT_AUDIENCE = "auron-collect-platform-admin-api";
 export const PLATFORM_ADMIN_SESSION_TTL_MS = 15 * 60 * 1000;
 export const PLATFORM_ADMIN_SETUP_TTL_MS = 10 * 60 * 1000;
+export const PLATFORM_ADMIN_LOGIN_FAILURE_LIMIT = 5;
+export const PLATFORM_ADMIN_ACCOUNT_LOCKOUT_MS = 15 * 60 * 1000;
+export const PLATFORM_ADMIN_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+export const PLATFORM_ADMIN_AUTH_RATE_LIMIT = 10;
+export const PLATFORM_ADMIN_MFA_RATE_LIMIT = 10;
 
 export const normalizePlatformAdminEmail = (email) =>
   typeof email === "string" ? email.trim().toLowerCase() : "";

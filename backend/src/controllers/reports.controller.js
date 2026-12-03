@@ -3,9 +3,9 @@ import XLSX from "xlsx";
 import prisma from "../config/prisma.js";
 import { Prisma } from "@prisma/client";
 import {
-  loadBrandedOrganisationName,
   renderBrandedPdf
 } from "../services/branded-pdf.service.js";
+import { loadOrganisationDocumentBranding } from "../services/organisation-document-branding.service.js";
 import {
   buildCreditAdjustmentDataWhere,
   buildCustomerDataWhere,
@@ -753,9 +753,10 @@ export const exportReport = async (req, res) => {
         weight: ["Customer", "Reason", "TransactionReference"].includes(key) ? 1.8 : 1,
         align: /amount|total|allocated|outstanding|paid/i.test(key) ? "right" : "left"
       }));
-      const organisationName = await loadBrandedOrganisationName(access.organisationId);
+      const branding = await loadOrganisationDocumentBranding(access.organisationId);
       const pdf = await renderBrandedPdf({
-        organisationName,
+        organisationName: branding.organisationName,
+        branding,
         title: reportTitles[reportType],
         period: `Records through ${new Date().toISOString().slice(0, 10)}`,
         summary: [

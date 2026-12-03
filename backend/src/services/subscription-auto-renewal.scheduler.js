@@ -19,7 +19,8 @@ import {
 } from "./customer-subscription.service.js";
 import {
   buildRecurringPaymentRequest,
-  getRenewalFailureState
+  getRenewalFailureState,
+  getSubscriptionRenewalPrice
 } from "./subscription-auto-renewal.service.js";
 import {
   sendOrganizationSubscriptionReceiptEmail
@@ -33,15 +34,9 @@ import { sendTrackedCustomerEmail } from "./customer-email-delivery.service.js";
 
 const cyclePrice = (subscription) => {
   const officialPlan = getOfficialSubscriptionPlan(subscription.plan.code);
-  const value = officialPlan
-    ? officialPlan.monthlyPrice
-    : subscription.billingCycle === "YEARLY"
-      ? subscription.plan.yearlyPrice
-      : subscription.plan.monthlyPrice;
-  if (value == null || Number(value) <= 0) {
-    throw new Error("The subscription no longer has an approved renewal price.");
-  }
-  return new Prisma.Decimal(value);
+  return new Prisma.Decimal(
+    getSubscriptionRenewalPrice(subscription, officialPlan?.monthlyPrice),
+  );
 };
 
 const customerCyclePrice = (subscription) => {

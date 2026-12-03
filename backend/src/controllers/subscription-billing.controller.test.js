@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
 import {
+  createSubscriptionOrder,
   createDownloadBillingReceiptHandler
 } from "./subscription-billing.controller.js";
 import { isBrandedSubscriptionReceiptPdf } from "../services/subscription-receipt-pdf.service.js";
@@ -27,6 +28,24 @@ const createResponse = () => ({
   json(body) {
     this.body = body;
     return this;
+  }
+});
+
+test("subscription orders require an organization owner or administrator", async () => {
+  for (const role of ["EMPLOYEE", "COLLECTOR"]) {
+    const response = createResponse();
+    await createSubscriptionOrder({ user: { role }, body: {} }, response);
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.body.message, "Only organisation administrators can manage billing");
+  }
+
+  for (const role of ["OWNER", "ADMIN"]) {
+    const response = createResponse();
+    await createSubscriptionOrder(
+      { user: { role, organisationId: "org-test", userId: "user-test" }, body: {}, get: () => null },
+      response
+    );
+    assert.equal(response.statusCode, 400);
   }
 });
 

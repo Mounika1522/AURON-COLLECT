@@ -14,8 +14,10 @@ import {
   Menu,
   Moon,
   Receipt,
+  RefreshCw,
   Settings,
   ShieldCheck,
+  MessageCircle,
   Sun,
   TrendingUp,
   UserRound,
@@ -23,13 +25,35 @@ import {
   X,
 } from "lucide-react";
 import {
+  Area,
+  AreaChart,
+  CartesianGrid,
+  Legend,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
+import {
   canViewPlatformAdminModule,
   getPlatformAdminPath,
   isPlatformAdminPath,
   PLATFORM_ADMIN_MODULES,
   resolvePlatformAdminModule,
 } from "../services/platform-admin-navigation";
+import { getPlatformAdminDashboardMetrics } from "../services/platform-admin-dashboard";
 import PlatformAdminOrganisations from "./PlatformAdminOrganisations";
+import PlatformAdminPlans from "./PlatformAdminPlans";
+import PlatformAdminSubscriptions from "./PlatformAdminSubscriptions";
+import PlatformAdminUsers from "./PlatformAdminUsers";
+import PlatformAdminFinance from "./PlatformAdminFinance";
+import PlatformAdminBilling from "./PlatformAdminBilling";
+import PlatformAdminAudit from "./PlatformAdminAudit";
+import PlatformAdminNotifications from "./PlatformAdminNotifications";
+import PlatformAdminSettings from "./PlatformAdminSettings";
+import PlatformAdminProfile from "./PlatformAdminProfile";
+import PlatformAdminReports from "./PlatformAdminReports";
+import PlatformAdminSupport from "./PlatformAdminSupport";
 
 const CURRENT_YEAR = new Date().getFullYear();
 
@@ -46,18 +70,96 @@ const moduleIcons = {
   notifications: Bell,
   settings: Settings,
   profile: UserRound,
+  support: MessageCircle,
 };
 
 const metrics = [
-  { label: "Total Organisations", icon: Building2 },
-  { label: "Active Organisations", icon: Activity },
-  { label: "Suspended Organisations", icon: LockKeyhole },
-  { label: "Total Business Users", icon: Users },
-  { label: "Total Customers", icon: UserRound },
-  { label: "Active Subscriptions", icon: CreditCard },
-  { label: "Monthly Recurring Revenue", icon: TrendingUp },
-  { label: "Total Collections", icon: CircleDollarSign },
+  { label: "Total Organisations", key: "totalOrganisations", icon: Building2 },
+  { label: "Active Organisations", key: "activeOrganisations", icon: Activity },
+  { label: "Suspended Organisations", key: "suspendedOrganisations", icon: LockKeyhole },
+  { label: "Total Business Users", key: "totalBusinessUsers", icon: Users },
+  { label: "Total Customers", key: "totalCustomers", icon: UserRound },
+  { label: "Active Subscriptions", key: "activeSubscriptions", icon: CreditCard },
+  { label: "Monthly Recurring Revenue", key: "mrrByCurrency", icon: TrendingUp },
+  { label: "Total Collections", key: "totalCollectionsByCurrency", icon: CircleDollarSign },
 ];
+
+const countFormatter = new Intl.NumberFormat("en-IN");
+
+const formatCurrency = (amount, currency) => {
+  const value = Number(amount);
+  try {
+    return new Intl.NumberFormat("en-IN", {
+      style: "currency",
+      currency,
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value);
+  } catch {
+    return `${currency} ${value.toLocaleString("en-IN", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    })}`;
+  }
+};
+
+const formatMonth = (month) => {
+  const [year, monthNumber] = month.split("-").map(Number);
+  return new Intl.DateTimeFormat("en", {
+    month: "short",
+    year: "2-digit",
+    timeZone: "UTC",
+  }).format(new Date(Date.UTC(year, monthNumber - 1, 1)));
+};
+
+const isCurrencyTotalArray = (values) =>
+  Array.isArray(values) &&
+  values.every(
+    (item) =>
+      typeof item?.currency === "string" &&
+      typeof item.amount === "string" &&
+      Number.isFinite(Number(item.amount)),
+  );
+
+const isMonthKey = (value) => /^\d{4}-(0[1-9]|1[0-2])$/.test(value);
+
+const isDashboardPayload = (payload) => {
+  const values = payload?.metrics;
+  return (
+    payload?.success === true &&
+    values &&
+    [
+      values.totalOrganisations,
+      values.activeOrganisations,
+      values.suspendedOrganisations,
+      values.totalBusinessUsers,
+      values.totalCustomers,
+      values.activeSubscriptions,
+      values.mrrExcludedSubscriptions,
+    ].every((value) => Number.isFinite(value) && value >= 0) &&
+    isCurrencyTotalArray(values.mrrByCurrency) &&
+    isCurrencyTotalArray(values.totalCollectionsByCurrency) &&
+    Array.isArray(payload.charts?.organisationGrowth) &&
+    payload.charts.organisationGrowth.every(
+      (item) =>
+        isMonthKey(item?.month) &&
+        Number.isFinite(item.count) &&
+        item.count >= 0,
+    ) &&
+    Array.isArray(payload.charts?.revenueByCurrency) &&
+    payload.charts.revenueByCurrency.every(
+      (series) =>
+        typeof series?.currency === "string" &&
+        Array.isArray(series.values) &&
+        series.values.every(
+          (item) =>
+            isMonthKey(item?.month) &&
+            typeof item.amount === "string" &&
+            Number.isFinite(Number(item.amount)),
+        ),
+    )
+  );
+};
 
 const themeClasses = (darkMode) => ({
   canvas: darkMode ? "bg-[#081525] text-slate-100" : "bg-[#F4F7FB] text-slate-900",
@@ -91,15 +193,97 @@ function UnavailablePanel({ title, description, darkMode }) {
         role="status"
       >
         <p className={`px-4 text-center text-sm ${theme.muted}`}>
-          Unavailable until the platform data API is implemented.
+          This activity view is not part of the current dashboard metrics phase.
         </p>
       </div>
     </section>
   );
 }
 
-function DashboardOverview({ darkMode }) {
+function DashboardMetricValue({ metric, data, darkMode }) {
   const theme = themeClasses(darkMode);
+  const value = data[metric.key];
+
+  if (metric.key === "mrrByCurrency" || metric.key === "totalCollectionsByCurrency") {
+    if (value.length === 0) {
+      return (
+        <p className={`mt-4 min-h-12 text-sm font-medium ${theme.muted}`}>
+          {metric.key === "mrrByCurrency"
+            ? "No verified recurring amounts"
+            : "No posted CRM receipts"}
+        </p>
+      );
+    }
+
+    return (
+      <div className="mt-4 min-h-12 space-y-1">
+        {value.map(({ currency, amount }) => (
+          <p key={currency} className="text-lg font-black tracking-tight">
+            {formatCurrency(amount, currency)}
+          </p>
+        ))}
+      </div>
+    );
+  }
+
+  return (
+    <p className="mt-4 text-3xl font-black tracking-tight">
+      {countFormatter.format(value)}
+    </p>
+  );
+}
+
+function DashboardOverview({ darkMode }) {
+  const [dashboardState, setDashboardState] = useState({
+    data: null,
+    loading: true,
+    error: "",
+  });
+  const [reloadKey, setReloadKey] = useState(0);
+  const theme = themeClasses(darkMode);
+  const { data, loading, error } = dashboardState;
+  const metricValues = data?.metrics;
+  const organizationGrowth = data?.charts?.organisationGrowth || [];
+  const revenueSeries = data?.charts?.revenueByCurrency || [];
+  const hasOrganizationGrowth = organizationGrowth.some(({ count }) => count > 0);
+  const retryDashboardMetrics = useCallback(() => {
+    setDashboardState((current) => ({
+      ...current,
+      loading: true,
+      error: "",
+    }));
+    setReloadKey((key) => key + 1);
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+
+    getPlatformAdminDashboardMetrics()
+      .then((payload) => {
+        if (!isDashboardPayload(payload)) {
+          throw new Error("The dashboard metrics response was invalid.");
+        }
+        if (active) {
+          setDashboardState({ data: payload, loading: false, error: "" });
+        }
+      })
+      .catch((requestError) => {
+        if (active) {
+          setDashboardState((current) => ({
+            ...current,
+            loading: false,
+            error:
+              typeof requestError?.message === "string" && requestError.message.trim()
+                ? requestError.message
+                : "Unable to load platform dashboard metrics.",
+          }));
+        }
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [reloadKey]);
 
   return (
     <div className="space-y-6">
@@ -113,65 +297,202 @@ function DashboardOverview({ darkMode }) {
               Dashboard Overview
             </h2>
             <p className={`mt-2 max-w-2xl text-sm leading-6 ${theme.muted}`}>
-              Platform metrics will appear here when the authorized dashboard APIs are available.
+              Live platform-wide counts and verified billing summaries from database records.
             </p>
           </div>
-          <span className="inline-flex w-fit items-center gap-2 rounded-full border border-amber-400/20 bg-amber-400/10 px-3 py-1.5 text-xs font-semibold text-amber-500">
-            <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-            Metrics unavailable
-          </span>
+          <button
+            type="button"
+            onClick={retryDashboardMetrics}
+            disabled={loading}
+            aria-label="Refresh dashboard metrics"
+            className="inline-flex min-h-10 w-fit items-center gap-2 rounded-xl border border-slate-300/30 px-3 py-2 text-xs font-semibold transition hover:border-red-500/40 disabled:cursor-wait disabled:opacity-60"
+          >
+            <RefreshCw className={loading ? "animate-spin" : ""} size={15} aria-hidden="true" />
+            {loading ? "Refreshing…" : "Refresh"}
+          </button>
         </div>
       </section>
 
+      {error && (
+        <div
+          className="flex flex-col gap-3 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500 sm:flex-row sm:items-center sm:justify-between"
+          role="alert"
+        >
+          <span>{error}</span>
+          {!data && (
+            <button
+              type="button"
+              onClick={retryDashboardMetrics}
+              disabled={loading}
+              aria-label="Retry dashboard metrics"
+              className="min-h-9 rounded-lg border border-red-500/30 px-3 font-semibold hover:bg-red-500/10 disabled:opacity-60"
+            >
+              Try again
+            </button>
+          )}
+        </div>
+      )}
+
       <section aria-label="Platform metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {metrics.map(({ label, icon: Icon }) => (
+        {metrics.map((metric) => {
+          const Icon = metric.icon;
+          return (
           <article
-            key={label}
+            key={metric.key}
             className={`rounded-2xl border p-4 transition duration-200 hover:-translate-y-0.5 hover:border-red-500/30 sm:p-5 ${theme.card}`}
           >
             <div className="flex items-start justify-between gap-3">
-              <p className={`text-sm font-medium ${theme.muted}`}>{label}</p>
+              <p className={`text-sm font-medium ${theme.muted}`}>{metric.label}</p>
               <span className="rounded-xl bg-[#E50914]/10 p-2.5 text-[#E50914]">
                 <Icon aria-hidden="true" size={18} />
               </span>
             </div>
-            <p className="mt-5 text-3xl font-black tracking-tight" aria-label={`${label}: unavailable`}>
-              —
-            </p>
-            <p className={`mt-2 text-xs ${theme.muted}`}>
-              Unavailable until platform metrics API is implemented
-            </p>
+            {loading && !metricValues ? (
+              <div className="mt-4 min-h-12 space-y-2" role="status" aria-label="Loading dashboard metrics">
+                <span className="block h-8 w-2/3 animate-pulse rounded-lg bg-slate-400/20" />
+                <span className="block h-3 w-1/2 animate-pulse rounded bg-slate-400/15" />
+              </div>
+            ) : metricValues ? (
+              <>
+                <DashboardMetricValue metric={metric} data={metricValues} darkMode={darkMode} />
+                <p className={`mt-2 text-xs ${theme.muted}`}>
+                  {metric.key === "totalBusinessUsers"
+                    ? "Staff accounts; excludes Platform Admins and CRM customers"
+                    : metric.key === "totalCustomers"
+                      ? "Canonical CRM customer records"
+                      : metric.key === "activeSubscriptions"
+                        ? "Current active subscription lifecycle records"
+                        : metric.key === "mrrByCurrency"
+                          ? metricValues.mrrExcludedSubscriptions > 0
+                            ? `${countFormatter.format(metricValues.mrrExcludedSubscriptions)} active subscriptions excluded because verified billing data or a supported cycle is unavailable`
+                            : "Paid active subscriptions, monthly equivalent by currency"
+                          : metric.key === "totalCollectionsByCurrency"
+                            ? "All-time POSTED CRM receipts, by currency"
+                            : "Current database records"}
+                </p>
+              </>
+            ) : (
+              <p className={`mt-4 min-h-12 text-sm ${theme.muted}`}>
+                Metrics are not available.
+              </p>
+            )}
           </article>
-        ))}
+          );
+        })}
       </section>
 
       <section aria-label="Platform analytics" className="grid gap-5 xl:grid-cols-2">
-        <UnavailablePanel
-          title="Organisation Growth"
-          description="Registration trends will be shown when platform reporting data is connected."
-          darkMode={darkMode}
-        />
-        <UnavailablePanel
-          title="Revenue Analytics"
-          description="Revenue charts will use verified subscription and payment records when APIs are available."
-          darkMode={darkMode}
-        />
+        <section className={`rounded-2xl border p-5 sm:p-6 ${theme.card}`}>
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-red-500/10 p-2.5 text-[#E50914]">
+              <Activity aria-hidden="true" size={18} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-semibold">Organisation Growth</h3>
+              <p className={`mt-1 text-sm leading-6 ${theme.muted}`}>
+                New organisation registrations by month over the last 12 months.
+              </p>
+            </div>
+          </div>
+          {loading && !data ? (
+            <div className="mt-5 h-64 animate-pulse rounded-xl bg-slate-400/10" role="status" aria-label="Loading organisation growth chart" />
+          ) : !hasOrganizationGrowth ? (
+            <div className={`mt-5 grid min-h-64 place-items-center rounded-xl border border-dashed ${theme.surface}`} role="status">
+              <p className={`px-4 text-center text-sm ${theme.muted}`}>
+                No organisation registrations in the last 12 months.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-5 h-64 min-w-0">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={organizationGrowth} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                  <CartesianGrid strokeDasharray="3 3" stroke={darkMode ? "#334155" : "#CBD5E1"} />
+                  <XAxis dataKey="month" tickFormatter={formatMonth} tick={{ fill: darkMode ? "#94A3B8" : "#64748B", fontSize: 11 }} />
+                  <YAxis allowDecimals={false} tick={{ fill: darkMode ? "#94A3B8" : "#64748B", fontSize: 11 }} />
+                  <Tooltip labelFormatter={formatMonth} />
+                  <Area type="monotone" dataKey="count" name="New organisations" stroke="#E50914" fill="#E50914" fillOpacity={0.16} />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </section>
+
+        <section className={`rounded-2xl border p-5 sm:p-6 ${theme.card}`}>
+          <div className="flex items-start gap-3">
+            <div className="rounded-xl bg-red-500/10 p-2.5 text-[#E50914]">
+              <TrendingUp aria-hidden="true" size={18} />
+            </div>
+            <div className="min-w-0">
+              <h3 className="font-semibold">Revenue Analytics</h3>
+              <p className={`mt-1 text-sm leading-6 ${theme.muted}`}>
+                Verified AURON SaaS subscription payments by paid month and currency. CRM receipts are shown separately in Total Collections.
+              </p>
+            </div>
+          </div>
+          {loading && !data ? (
+            <div className="mt-5 h-64 animate-pulse rounded-xl bg-slate-400/10" role="status" aria-label="Loading revenue chart" />
+          ) : revenueSeries.length === 0 ? (
+            <div className={`mt-5 grid min-h-64 place-items-center rounded-xl border border-dashed ${theme.surface}`} role="status">
+              <p className={`px-4 text-center text-sm ${theme.muted}`}>
+                No captured platform subscription payments in the last 12 months.
+              </p>
+            </div>
+          ) : (
+            <div className="mt-5 max-h-[34rem] space-y-6 overflow-y-auto pr-1">
+              {revenueSeries.map(({ currency, values }) => {
+                const chartValues = values.map(({ month, amount }) => ({
+                  month,
+                  amount: Number(amount),
+                }));
+                return (
+                  <div key={currency}>
+                    <p className={`mb-2 text-xs font-semibold ${theme.muted}`}>
+                      Subscription revenue ({currency})
+                    </p>
+                    <div className="h-56 min-w-0">
+                      <ResponsiveContainer width="100%" height="100%">
+                        <AreaChart data={chartValues} margin={{ top: 8, right: 12, left: -18, bottom: 0 }}>
+                          <CartesianGrid strokeDasharray="3 3" stroke={darkMode ? "#334155" : "#CBD5E1"} />
+                          <XAxis dataKey="month" tickFormatter={formatMonth} tick={{ fill: darkMode ? "#94A3B8" : "#64748B", fontSize: 11 }} />
+                          <YAxis tickFormatter={(value) => countFormatter.format(value)} tick={{ fill: darkMode ? "#94A3B8" : "#64748B", fontSize: 11 }} />
+                          <Tooltip
+                            labelFormatter={formatMonth}
+                            formatter={(value) => formatCurrency(value, currency)}
+                          />
+                          <Legend />
+                          <Area
+                            type="monotone"
+                            dataKey="amount"
+                            name={currency}
+                            stroke="#E50914"
+                            fill="#E50914"
+                            fillOpacity={0.16}
+                          />
+                        </AreaChart>
+                      </ResponsiveContainer>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
       </section>
 
       <section aria-label="Recent platform activity" className="grid gap-5 xl:grid-cols-3">
         <UnavailablePanel
           title="Recent Organisation Registrations"
-          description="New organisation activity is not connected yet."
+          description="Detailed registration records are not included in the aggregate dashboard API."
           darkMode={darkMode}
         />
         <UnavailablePanel
           title="Recent Subscription Activities"
-          description="Subscription activity will appear here when an authorized API is implemented."
+          description="Detailed subscription records are not included in the aggregate dashboard API."
           darkMode={darkMode}
         />
         <UnavailablePanel
           title="Recent Transactions"
-          description="Platform transaction data is unavailable in this UI-only step."
+          description="Detailed transaction records are not included in the aggregate dashboard API."
           darkMode={darkMode}
         />
       </section>
@@ -219,7 +540,6 @@ export default function PlatformAdminDashboard({
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const theme = themeClasses(darkMode);
   const activeModule = PLATFORM_ADMIN_MODULES.find(({ id }) => id === activeModuleId);
-
   const navigateTo = useCallback((moduleId, { replace = false } = {}) => {
     const path = getPlatformAdminPath(moduleId);
     if (!path) return;
@@ -464,6 +784,28 @@ export default function PlatformAdminDashboard({
             <DashboardOverview darkMode={darkMode} />
           ) : activeModuleId === "organisations" ? (
             <PlatformAdminOrganisations darkMode={darkMode} admin={admin} />
+          ) : activeModuleId === "users" ? (
+            <PlatformAdminUsers darkMode={darkMode} admin={admin} />
+          ) : activeModuleId === "plans" ? (
+            <PlatformAdminPlans darkMode={darkMode} admin={admin} />
+          ) : activeModuleId === "subscriptions" ? (
+            <PlatformAdminSubscriptions darkMode={darkMode} admin={admin} />
+          ) : activeModuleId === "finance" ? (
+            <PlatformAdminFinance darkMode={darkMode} />
+          ) : activeModuleId === "billing" ? (
+            <PlatformAdminBilling darkMode={darkMode} />
+          ) : activeModuleId === "reports" ? (
+            <PlatformAdminReports darkMode={darkMode} />
+          ) : activeModuleId === "audit" ? (
+            <PlatformAdminAudit darkMode={darkMode} />
+          ) : activeModuleId === "notifications" ? (
+            <PlatformAdminNotifications darkMode={darkMode} />
+          ) : activeModuleId === "settings" ? (
+            <PlatformAdminSettings darkMode={darkMode} onThemeChange={setDarkMode} />
+          ) : activeModuleId === "profile" ? (
+            <PlatformAdminProfile darkMode={darkMode} onLogout={onLogout} />
+          ) : activeModuleId === "support" ? (
+            <PlatformAdminSupport darkMode={darkMode} admin={admin} />
           ) : activeModule ? (
             <ComingSoon module={activeModule} darkMode={darkMode} />
           ) : (

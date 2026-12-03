@@ -26,6 +26,8 @@ test("the centralized permission catalog contains every approved permission", ()
     "settings.manage",
     "profile.read",
     "security.manage",
+    "support.read",
+    "support.manage",
   ]);
 });
 

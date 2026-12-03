@@ -40,6 +40,7 @@ model Organisation {
   reminders                         Reminder[]
   reminderTemplates                 ReminderTemplate[]
   subscriptions                     Subscription[]
+  supportTickets                    SupportTicket[]
   tasks                             Task[]
   taskHistories                     TaskHistory[]
   users                             User[]
@@ -78,6 +79,26 @@ model OrganisationSettings {
   @@index([gstin])
 }
 
+model PlatformSettings {
+  id                    String   @id @default("platform")
+  companyName           String?  @db.VarChar(160)
+  productName           String?  @db.VarChar(100)
+  companyAddress        String?  @db.VarChar(500)
+  officialContactEmail  String?  @db.VarChar(254)
+  officialContactPhone  String?  @db.VarChar(32)
+  website               String?  @db.VarChar(2048)
+  tagline               String?  @db.VarChar(240)
+  footerText            String?  @db.VarChar(240)
+  primaryColor          String?  @db.VarChar(7)
+  secondaryColor        String?  @db.VarChar(7)
+  platformTheme         String?  @db.VarChar(16)
+  defaultTimezone       String?  @db.VarChar(80)
+  dateFormat            String?  @db.VarChar(20)
+  numberFormat          String?  @db.VarChar(20)
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+}
+
 model User {
   id                     String                   @id @default(uuid())
   name                   String
@@ -91,12 +112,16 @@ model User {
   adminNotificationReads AdminNotificationRead[]
   organisation           Organisation             @relation(fields: [organisationId], references: [id])
   passwordResetToken     StaffPasswordResetToken?
+  requestedSupportTickets SupportTicket[]         @relation("SupportTicketRequester")
+  supportTicketMessages   SupportTicketMessage[]  @relation("SupportTicketBusinessAuthor")
+  supportTicketActivities SupportTicketActivity[] @relation("SupportTicketBusinessActor")
 
   @@unique([email, organisationId])
 }
 
 model PlatformAdmin {
   id                    String                     @id @default(uuid())
+  displayName           String?                    @db.VarChar(120)
   email                 String                     @unique
   passwordHash          String
   isActive              Boolean                    @default(true)
@@ -113,6 +138,9 @@ model PlatformAdmin {
   sessions              PlatformAdminSession[]
   recoveryCodes         PlatformAdminRecoveryCode[]
   auditLogs             PlatformAuditLog[]
+  assignedSupportTickets SupportTicket[]         @relation("SupportTicketAssignee")
+  supportTicketMessages  SupportTicketMessage[]  @relation("SupportTicketAdminAuthor")
+  supportTicketActivities SupportTicketActivity[] @relation("SupportTicketAdminActor")
 
   @@index([isActive])
   @@index([lockedUntil])
@@ -162,6 +190,90 @@ model PlatformAuditLog {
   @@index([createdAt])
   @@index([entityType, entityId])
   @@index([action, createdAt])
+}
+
+model SupportTicket {
+  id              String                       @id @default(uuid())
+  ticketNumber    String                       @unique @db.VarChar(32)
+  organisationId  String
+  requesterId     String
+  assignedAdminId String?
+  subject         String                       @db.VarChar(180)
+  description     String                       @db.Text
+  category        String                       @db.VarChar(48)
+  priority        String                       @default("MEDIUM") @db.VarChar(16)
+  status          String                       @default("OPEN") @db.VarChar(32)
+  resolvedAt      DateTime?
+  closedAt        DateTime?
+  createdAt       DateTime                     @default(now())
+  updatedAt       DateTime                     @updatedAt
+  organisation    Organisation                 @relation(fields: [organisationId], references: [id], onDelete: Restrict)
+  requester       User                         @relation("SupportTicketRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  assignedAdmin   PlatformAdmin?               @relation("SupportTicketAssignee", fields: [assignedAdminId], references: [id], onDelete: SetNull)
+  messages        SupportTicketMessage[]
+  activities      SupportTicketActivity[]
+  emailAttempts   SupportTicketEmailAttempt[]
+
+  @@index([organisationId, status, updatedAt])
+  @@index([requesterId, createdAt])
+  @@index([assignedAdminId, status, updatedAt])
+  @@index([status, priority, updatedAt])
+  @@index([createdAt])
+}
+
+model SupportTicketMessage {
+  id              String         @id @default(uuid())
+  ticketId        String
+  businessAuthorId String?
+  adminAuthorId   String?
+  body            String         @db.Text
+  isInternal      Boolean        @default(false)
+  createdAt       DateTime       @default(now())
+  ticket          SupportTicket  @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  businessAuthor  User?          @relation("SupportTicketBusinessAuthor", fields: [businessAuthorId], references: [id], onDelete: Restrict)
+  adminAuthor     PlatformAdmin? @relation("SupportTicketAdminAuthor", fields: [adminAuthorId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([businessAuthorId, createdAt])
+  @@index([adminAuthorId, createdAt])
+}
+
+model SupportTicketActivity {
+  id              String         @id @default(uuid())
+  ticketId        String
+  actorType       String         @db.VarChar(24)
+  businessActorId String?
+  adminActorId    String?
+  action          String         @db.VarChar(48)
+  metadata        Json?
+  createdAt       DateTime       @default(now())
+  ticket          SupportTicket  @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+  businessActor   User?          @relation("SupportTicketBusinessActor", fields: [businessActorId], references: [id], onDelete: Restrict)
+  adminActor      PlatformAdmin? @relation("SupportTicketAdminActor", fields: [adminActorId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([businessActorId, createdAt])
+  @@index([adminActorId, createdAt])
+}
+
+model SupportTicketEmailAttempt {
+  id                String        @id @default(uuid())
+  ticketId          String
+  eventType         String        @db.VarChar(48)
+  recipientType     String        @db.VarChar(24)
+  recipientId       String?
+  status            String        @default("PENDING") @db.VarChar(16)
+  errorCode         String?       @db.VarChar(48)
+  attemptCount      Int           @default(0)
+  providerMessageId String?
+  attemptedAt       DateTime?
+  acceptedAt        DateTime?
+  createdAt         DateTime      @default(now())
+  ticket            SupportTicket @relation(fields: [ticketId], references: [id], onDelete: Restrict)
+
+  @@index([ticketId, createdAt])
+  @@index([status, createdAt])
+  @@index([recipientType, recipientId, createdAt])
 }
 
 model StaffPasswordResetToken {
@@ -487,6 +599,7 @@ model SubscriptionPlan {
   name                        String
   code                        String           @unique
   description                 String?
+  features                    String[]         @default([])
   monthlyPrice                Decimal?         @db.Decimal(14, 2)
   yearlyPrice                 Decimal?         @db.Decimal(14, 2)
   currency                    String           @default("INR")

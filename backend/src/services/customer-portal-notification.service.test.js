@@ -2,10 +2,85 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   buildReminderEmailPreview,
+  notifyCustomerInvoice,
   notifyCustomerPayment,
   notifyCustomerReminder
 } from "./customer-portal-notification.service.js";
 import { buildCustomerReceiptPdf } from "./customer-receipt-pdf.service.js";
+
+test("customer invoice emails attach the PDF rendered with current organisation branding", async () => {
+  const invoice = {
+    id: "invoice-1",
+    organisationId: "org-a",
+    customerId: "customer-a",
+    invoiceNumber: "INV-A-001",
+    invoiceDate: new Date("2026-11-01T00:00:00.000Z"),
+    dueDate: new Date("2026-12-01T00:00:00.000Z"),
+    currency: "INR",
+    total: "118.00"
+  };
+  const storedInvoice = {
+    ...invoice,
+    subtotal: "100.00",
+    tax: "18.00",
+    discount: "0.00",
+    status: "ISSUED",
+    allocations: [],
+    creditAdjustments: [],
+    customer: { id: "customer-a", name: "Customer A" }
+  };
+  const deliveries = [];
+  let invoiceQuery;
+  const branding = {
+    organisationId: "org-a",
+    organisationName: "A Holdings",
+    watermarkText: "A Holdings",
+    primaryColor: "#123456",
+    secondaryColor: "#ABCDEF",
+    logo: null
+  };
+  const result = await notifyCustomerInvoice(invoice, "INVOICE_GENERATED", {
+    db: {
+      invoice: {
+        findFirst: async (args) => {
+          invoiceQuery = args;
+          return storedInvoice;
+        }
+      },
+      customerPortalAccount: {
+        findFirst: async () => ({
+          id: "account-a",
+          email: "verified@example.test",
+          emailVerifiedAt: new Date("2026-01-01T00:00:00.000Z"),
+          fullName: "Customer A"
+        })
+      },
+      customerNotification: {
+        create: async ({ data }) => ({ id: "notification-a", ...data })
+      }
+    },
+    loadBranding: async (organisationId) => {
+      assert.equal(organisationId, "org-a");
+      return branding;
+    },
+    buildInvoicePdf: async (documentInvoice, documentBranding) => {
+      assert.equal(documentInvoice.id, "invoice-1");
+      assert.equal(documentBranding, branding);
+      return Buffer.from("%PDF-tenant-invoice");
+    },
+    deliver: async (email) => {
+      deliveries.push(email);
+      return { status: "SMTP_ACCEPTED" };
+    }
+  });
+
+  assert.equal(result.emailStatus, "SMTP_ACCEPTED");
+  assert.deepEqual(invoiceQuery.where, { id: "invoice-1", organisationId: "org-a" });
+  assert.equal(deliveries.length, 1);
+  assert.equal(deliveries[0].attachments[0].filename, "INV-A-001.pdf");
+  assert.equal(deliveries[0].attachments[0].contentType, "application/pdf");
+  assert.deepEqual(deliveries[0].attachments[0].content, Buffer.from("%PDF-tenant-invoice"));
+});
 
 test("payment emails resolve each verified customer to their own account email", async () => {
   const accounts = new Map([
@@ -178,6 +253,14 @@ test("posted payment email attaches the existing branded PDF and links to the au
     allocations: []
   };
   const delivered = [];
+  const branding = {
+    organisationId: "org-1",
+    organisationName: "Test Organisation",
+    watermarkText: "Test Organisation",
+    primaryColor: "#123456",
+    secondaryColor: "#654321",
+    logo: null
+  };
   const db = {
     receipt: { findFirst: async () => pdfReceipt },
     customerPortalAccount: {
@@ -193,7 +276,7 @@ test("posted payment email attaches the existing branded PDF and links to the au
     }
   };
   try {
-    const pdfBytes = await buildCustomerReceiptPdf(pdfReceipt);
+    const pdfBytes = await buildCustomerReceiptPdf(pdfReceipt, { branding });
     const result = await notifyCustomerPayment({
       ...pdfReceipt,
       customerId: "customer-1",
@@ -203,6 +286,10 @@ test("posted payment email attaches the existing branded PDF and links to the au
       buildReceiptPdf: async (receipt) => {
         assert.equal(receipt.id, pdfReceipt.id);
         return pdfBytes;
+      },
+      loadBranding: async (organisationId) => {
+        assert.equal(organisationId, branding.organisationId);
+        return branding;
       },
       deliver: async (email) => {
         delivered.push(email);
@@ -215,7 +302,7 @@ test("posted payment email attaches the existing branded PDF and links to the au
     assert.equal(delivered[0].to, "verified@example.test");
     assert.equal(
       delivered[0].attachments[0].filename,
-      "AURON-COLLECT-Payment-Receipt-REC-ATTACH-001.pdf"
+      "Payment-Receipt-REC-ATTACH-001.pdf"
     );
     assert.equal(delivered[0].attachments[0].contentType, "application/pdf");
     assert.ok(Buffer.isBuffer(delivered[0].attachments[0].content));

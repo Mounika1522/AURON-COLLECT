@@ -1,25 +1,18 @@
 import bcrypt from "bcryptjs";
-import PDFDocument from "pdfkit";
-import { readFile } from "node:fs/promises";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import prisma from "../config/prisma.js";
 import jwt from "jsonwebtoken";
 import { setCustomerAuthCookie } from "../services/auth-cookie.service.js";
 import { Prisma } from "@prisma/client";
 import {
   buildCustomerReceiptPdf,
-  getCustomerReceiptPdfFilename
+  getBusinessReceiptPdfFilename
 } from "../services/customer-receipt-pdf.service.js";
+import { buildCustomerInvoicePdf } from "../services/customer-invoice-pdf.service.js";
+import { loadOrganisationDocumentBranding } from "../services/organisation-document-branding.service.js";
 import { isValidIanaTimeZone } from "../services/reminder-time.service.js";
 import { syncInvoiceReminders } from "../services/reminder.service.js";
 
 const excludedInvoiceStatuses = ["DRAFT", "CANCELLED", "WRITTEN_OFF"];
-const logoPath = resolve(dirname(fileURLToPath(import.meta.url)), "../../../public/auron-logo.png");
-const companyFooter = () => [
-  process.env.COMPANY_BILLING_ADDRESS || "Alpha Auron Private Limited",
-  process.env.COMPANY_GSTIN ? `GSTIN: ${process.env.COMPANY_GSTIN}` : null
-].filter(Boolean).join(" · ");
 const amount = (value) => new Prisma.Decimal(value || 0);
 const sumAmounts = (items, selectValue) =>
   items.reduce(
@@ -400,6 +393,8 @@ export const getCustomerInvoicePdf = async (req, res) => {
       include: {
         customer: {
           select: {
+            id: true,
+            customerCode: true,
             name: true,
             email: true,
             phone: true,
@@ -418,7 +413,7 @@ export const getCustomerInvoicePdf = async (req, res) => {
         creditAdjustments: {
           where: { status: "APPROVED" },
           select: { amount: true }
-        }
+        },
       }
     });
     if (!invoice) {
@@ -428,61 +423,12 @@ export const getCustomerInvoicePdf = async (req, res) => {
       });
     }
 
-    const mapped = mapInvoice(invoice);
-    const document = new PDFDocument({ size: "A4", margin: 48 });
-    const chunks = [];
-    document.on("data", (chunk) => chunks.push(chunk));
-    const pdf = new Promise((resolve, reject) => {
-      document.on("end", () => resolve(Buffer.concat(chunks)));
-      document.on("error", reject);
-    });
-
-    const logo = await readFile(logoPath);
-    document.save();
-    document.fillColor("#e50914").rect(0, 0, 595.28, 8).fill();
-    document.restore();
-    document.image(logo, 48, 25, { fit: [54, 46] });
-    document.font("Helvetica-Bold").fontSize(16).fillColor("#111827").text("ALPHA AURON", 116, 32);
-    document.font("Helvetica").fontSize(8).fillColor("#64748b").text("ALPHA AURON PRIVATE LIMITED", 116, 52);
-    document.save();
-    document.opacity(0.055);
-    document.image(logo, 190, 280, { width: 210 });
-    document.restore();
-    document.moveDown(0.5).fontSize(15).fillColor("#111827").text("TAX INVOICE", 48, 88);
-    document.moveDown().fontSize(11).text(`Invoice: ${invoice.invoiceNumber}`);
-    document.text(`Customer: ${invoice.customer.name}`);
-    if (invoice.customer.billingAddress) {
-      document.text(`Billing address: ${invoice.customer.billingAddress}`);
-    }
-    if (invoice.customer.email) document.text(`Email: ${invoice.customer.email}`);
-    if (invoice.customer.phone) document.text(`Phone: ${invoice.customer.phone}`);
-    if (invoice.customer.taxRegistration) {
-      document.text(`Customer tax registration: ${invoice.customer.taxRegistration}`);
-    }
-    document.text(`Invoice date: ${invoice.invoiceDate.toISOString().slice(0, 10)}`);
-    document.text(`Due date: ${invoice.dueDate.toISOString().slice(0, 10)}`);
-    document.moveDown().text(`Subtotal: ${invoice.currency} ${mapped.subtotal.toFixed(2)}`);
-    document.text(`Tax: ${invoice.currency} ${mapped.tax.toFixed(2)}`);
-    document.text(`Discount: ${invoice.currency} ${mapped.discount.toFixed(2)}`);
-    document.text(`Total: ${invoice.currency} ${mapped.total.toFixed(2)}`);
-    document.text(`Paid: ${invoice.currency} ${mapped.paid.toFixed(2)}`);
-    document.text(`Outstanding: ${invoice.currency} ${mapped.outstanding.toFixed(2)}`);
-    if (invoice.notes) {
-      document.moveDown().text(`Notes: ${invoice.notes}`);
-    }
-    document.moveTo(48, 756).lineTo(547, 756).lineWidth(1).strokeColor("#e2e8f0").stroke();
-    document.fontSize(8).fillColor("#64748b").text(
-      `${companyFooter()} · Generated from verified account records`,
-      48,
-      768,
-      { width: 490 }
-    );
-    document.end();
-
-    const buffer = await pdf;
+    const branding = await loadOrganisationDocumentBranding(req.customer.organisationId);
+    const buffer = await buildCustomerInvoicePdf(invoice, branding);
     const filename = `${invoice.invoiceNumber}`.replace(/[^a-zA-Z0-9._-]/g, "_");
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader("Content-Disposition", `attachment; filename="${filename}.pdf"`);
+    res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(buffer);
   } catch (error) {
     console.error("Customer invoice PDF generation failed:", error.code || error.name);
@@ -529,6 +475,8 @@ export const getCustomerReceiptPdf = async (req, res) => {
       include: {
         customer: {
           select: {
+            id: true,
+            customerCode: true,
             name: true,
             email: true,
             phone: true,
@@ -554,7 +502,7 @@ export const getCustomerReceiptPdf = async (req, res) => {
     res.setHeader("Content-Type", "application/pdf");
     res.setHeader(
       "Content-Disposition",
-      `attachment; filename="${getCustomerReceiptPdfFilename(receipt.receiptNumber)}"`
+      `attachment; filename="${getBusinessReceiptPdfFilename(receipt.receiptNumber)}"`
     );
     res.setHeader("Cache-Control", "private, no-store");
     return res.status(200).send(buffer);
