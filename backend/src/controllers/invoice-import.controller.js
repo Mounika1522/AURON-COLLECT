@@ -1,6 +1,6 @@
 
 import { unlink } from "node:fs/promises";
-import XLSX from "xlsx";
+import { createRequire } from "node:module";
 import prisma from "../config/prisma.js";
 import {
   assertSubscriptionCapacity,
@@ -9,6 +9,9 @@ import {
 import {
   buildCustomerDataWhere,
 } from "../services/dashboard-access.service.js";
+
+const require = createRequire(import.meta.url);
+const XLSX = require("xlsx");
 
 // REQUIRED CSV / EXCEL COLUMNS
 const requiredColumns = [

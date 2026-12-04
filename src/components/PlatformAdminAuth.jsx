@@ -8,6 +8,8 @@ import {
 } from "../services/platform-admin-auth";
 import PlatformAdminDashboard from "./PlatformAdminDashboard";
 import PortalLoginBranding from "./PortalLoginBranding";
+import CinematicIntro from "./CinematicIntro";
+import ThemeToggle from "./ThemeToggle";
 
 const panelClass =
   "portal-auth-form-card w-full max-w-lg rounded-3xl border border-white/10 bg-[#111F33] p-6 shadow-2xl sm:p-9";
@@ -18,6 +20,14 @@ const buttonClass =
 
 function PlatformAdminAuth() {
   const [stage, setStage] = useState("checking");
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("auron_collect_theme");
+      return saved ? saved === "dark" : true;
+    } catch {
+      return true;
+    }
+  });
   const [admin, setAdmin] = useState(null);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -28,6 +38,14 @@ function PlatformAdminAuth() {
   const [recoveryCodes, setRecoveryCodes] = useState([]);
   const [error, setError] = useState("");
   const [isBusy, setIsBusy] = useState(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("auron_collect_theme", darkMode ? "dark" : "light");
+    } catch {
+      // Theme selection remains usable when browser storage is unavailable.
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     let active = true;
@@ -136,18 +154,29 @@ function PlatformAdminAuth() {
 
   if (stage === "authenticated") {
     return (
-      <PlatformAdminDashboard
-        admin={admin}
-        onLogout={signOut}
-        isLoggingOut={isBusy}
-        logoutError={error}
-      />
+      <>
+        <CinematicIntro portal="platform-admin" />
+        <PlatformAdminDashboard
+          admin={admin}
+          onLogout={signOut}
+          isLoggingOut={isBusy}
+          logoutError={error}
+        />
+      </>
     );
   }
 
   return (
-    <main className="portal-auth-screen platform-admin-auth flex min-h-screen flex-col px-4 py-5 text-white sm:px-8 sm:py-7">
-      <div className="portal-auth-topbar mx-auto flex w-full max-w-7xl justify-end">
+    <main
+      className="portal-auth-screen platform-admin-auth flex min-h-screen flex-col px-4 py-5 text-white sm:px-8 sm:py-7"
+      data-theme={darkMode ? "dark" : "light"}
+    >
+      <div className="portal-auth-topbar mx-auto flex w-full max-w-7xl items-center justify-end gap-3">
+        <ThemeToggle
+          darkMode={darkMode}
+          setDarkMode={setDarkMode}
+          bgSurface={darkMode ? "border-white/15 bg-white/5" : "border-slate-300 bg-white/80"}
+        />
         <a href="/" className="text-xs font-semibold text-slate-300 transition hover:text-white">
           Website
         </a>
@@ -217,7 +246,7 @@ function PlatformAdminAuth() {
                     </button>
                   </div>
                   {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-                  <button type="submit" className={`${buttonClass} w-full`} disabled={isBusy}>
+                  <button type="submit" data-auron-effects className={`${buttonClass} w-full`} disabled={isBusy}>
                     {isBusy ? "Signing in…" : "Sign in"}
                   </button>
                 </form>
@@ -232,7 +261,7 @@ function PlatformAdminAuth() {
                   Continue with a company-approved authenticator app.
                 </p>
                 {error && <p role="alert" className="mt-4 text-sm text-red-300">{error}</p>}
-                <button type="button" className={`${buttonClass} mt-6 w-full`} onClick={startEnrollment} disabled={isBusy}>
+                <button type="button" data-auron-effects className={`${buttonClass} mt-6 w-full`} onClick={startEnrollment} disabled={isBusy}>
                   {isBusy ? "Preparing setup…" : "Set up authenticator"}
                 </button>
               </>
@@ -266,7 +295,7 @@ function PlatformAdminAuth() {
                     />
                   </label>
                   {error && <p role="alert" className="text-sm text-red-300">{error}</p>}
-                  <button type="submit" className={`${buttonClass} w-full`} disabled={isBusy}>
+                  <button type="submit" data-auron-effects className={`${buttonClass} w-full`} disabled={isBusy}>
                     {isBusy ? "Verifying…" : "Verify and enable MFA"}
                   </button>
                 </form>
@@ -282,7 +311,7 @@ function PlatformAdminAuth() {
                 <ol className="mt-5 grid grid-cols-2 gap-2 rounded-xl bg-[#0B1729] p-4 font-mono text-xs">
                   {recoveryCodes.map((code) => <li key={code}>{code}</li>)}
                 </ol>
-                <button type="button" className={`${buttonClass} mt-4 w-full`} onClick={copyRecoveryCodes}>
+                <button type="button" data-auron-effects className={`${buttonClass} mt-4 w-full`} onClick={copyRecoveryCodes}>
                   Copy recovery codes
                 </button>
                 {error && <p role="alert" className="mt-3 text-sm text-red-300">{error}</p>}

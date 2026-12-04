@@ -12,6 +12,9 @@ if (!isProduction) {
 
 export default defineConfig({
   schema: "prisma/schema.prisma",
+  ...(process.env.DATABASE_URL
+    ? { datasource: { url: process.env.DATABASE_URL } }
+    : {}),
   migrations: {
     seed: "node prisma/seed.js"
   }

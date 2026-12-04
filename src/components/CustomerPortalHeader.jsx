@@ -1,13 +1,23 @@
 import React, { useEffect, useRef, useState } from "react";
-import { Bell, Check, LogOut, Menu, X } from "lucide-react";
+import {
+  Bell,
+  Check,
+  CreditCard,
+  FileText,
+  LayoutDashboard,
+  LogOut,
+  Menu,
+  UserRound,
+  X
+} from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
 
 const tabs = [
-  ["overview", "Overview"],
-  ["invoices", "Invoices"],
-  ["payments", "Payments"],
-  ["notifications", "Notifications"],
-  ["profile", "Profile"]
+  ["overview", "Overview", LayoutDashboard],
+  ["invoices", "Invoices", FileText],
+  ["payments", "Payments", CreditCard],
+  ["notifications", "Notifications", Bell],
+  ["profile", "Profile", UserRound]
 ];
 
 function DropdownPresence({ open, children }) {
@@ -72,7 +82,32 @@ export default function CustomerPortalHeader({
   const [showMobileMenu, setShowMobileMenu] = useState(false);
   const notificationRoot = useRef(null);
   const notificationTrigger = useRef(null);
+  const menuTrigger = useRef(null);
+  const mobileDrawer = useRef(null);
   const recentNotifications = notifications.slice(0, 5);
+
+  useEffect(() => {
+    if (!showMobileMenu) return undefined;
+    const closeOnEscape = (event) => {
+      if (event.key === "Escape") {
+        setShowMobileMenu(false);
+        menuTrigger.current?.focus();
+      }
+    };
+    document.addEventListener("keydown", closeOnEscape);
+    const focusTimer = window.setTimeout(() => {
+      mobileDrawer.current?.querySelector("button")?.focus();
+    }, 0);
+    return () => {
+      document.removeEventListener("keydown", closeOnEscape);
+      window.clearTimeout(focusTimer);
+    };
+  }, [showMobileMenu]);
+
+  const closeMobileMenu = () => {
+    setShowMobileMenu(false);
+    menuTrigger.current?.focus();
+  };
 
   useEffect(() => {
     if (!showNotifications) return undefined;
@@ -97,9 +132,10 @@ export default function CustomerPortalHeader({
   }, [showNotifications]);
 
   return (
+    <>
     <header className={`customer-portal-header sticky top-0 z-30 border-b ${bgCard}`}>
-      <div className="relative mx-auto flex min-h-[4.5rem] max-w-7xl items-center gap-2 px-3 sm:min-h-[4.75rem] sm:gap-3 sm:px-6">
-        <div className="flex min-w-0 shrink-0 items-center gap-2.5 sm:gap-3">
+      <div className="relative flex min-h-[4.5rem] items-center gap-2 px-3 sm:min-h-[4.75rem] sm:gap-3 sm:px-6 lg:px-8">
+        <div className="customer-portal-header__brand flex min-w-0 shrink-0 items-center gap-2.5 sm:gap-3">
           <img
             src="/auron-logo.png"
             alt="Auron Collect"
@@ -115,46 +151,23 @@ export default function CustomerPortalHeader({
           </div>
         </div>
 
-        <nav aria-label="Customer navigation" className="hidden min-w-0 flex-1 items-center justify-center gap-1 overflow-x-auto px-1 xl:flex">
-          {tabs.map(([id, label]) => (
-            <button
-              key={id}
-              aria-current={customerPortalTab === id ? "page" : undefined}
-              onClick={() => {
-                setCustomerPortalTab(id);
-                setShowMobileMenu(false);
-              }}
-              className={`min-h-10 shrink-0 whitespace-nowrap rounded-lg border px-3 text-[11px] font-semibold transition-colors duration-200 ease-out ${
-                customerPortalTab === id
-                  ? "border-[#E50914]/20 bg-[#E50914]/10 text-[#E50914]"
-                  : `${bgSurface} hover:border-[#E50914]/30 hover:text-[#E50914]`
-              }`}
-            >
-              {label}
-              {id === "notifications" && unreadCount > 0 && (
-                <span data-active="true" className="unread-indicator ml-1 rounded-full bg-white px-1.5 py-0.5 text-[9px] text-[#E50914]">
-                  {unreadCount > 99 ? "99+" : unreadCount}
-                </span>
-              )}
-            </button>
-          ))}
-        </nav>
-
         <div className="ml-auto flex shrink-0 items-center gap-0.5 sm:gap-2">
           <button
             type="button"
+            ref={menuTrigger}
             className={`grid h-9 w-9 place-items-center rounded-xl border sm:h-10 sm:w-10 xl:hidden ${bgSurface}`}
             aria-label={showMobileMenu ? "Close navigation menu" : "Open navigation menu"}
+            aria-controls="customer-mobile-navigation"
             aria-expanded={showMobileMenu}
             onClick={() => setShowMobileMenu((open) => !open)}
           >
             {showMobileMenu ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
           </button>
-          <div className="hidden min-w-0 items-center gap-2 border-l pl-3 lg:flex">
+          <div className="flex min-w-0 items-center gap-2 border-l pl-2 sm:pl-3">
             <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-[#E50914]/10 text-xs font-extrabold text-[#E50914]">
               {(user?.fullName || "C").trim().charAt(0).toUpperCase()}
             </span>
-            <span className="max-w-36 truncate text-xs font-semibold">
+            <span className="max-w-20 truncate text-[10px] font-semibold sm:max-w-36 sm:text-xs">
               {user?.fullName}
             </span>
           </div>
@@ -170,7 +183,12 @@ export default function CustomerPortalHeader({
             >
               <Bell className="h-4 w-4" />
               {unreadCount > 0 && (
-                <span data-active="true" className="unread-indicator absolute -right-1 -top-1 h-2.5 w-2.5 rounded-full bg-[#E50914]" />
+                <span
+                  data-active="true"
+                  className="unread-indicator absolute -right-2 -top-2 min-w-5 rounded-full border border-white bg-[#E50914] px-1 py-0.5 text-center text-[9px] font-extrabold leading-none text-white"
+                >
+                  {unreadCount > 99 ? "99+" : unreadCount}
+                </span>
               )}
             </button>
             <DropdownPresence open={showNotifications}>
@@ -262,30 +280,84 @@ export default function CustomerPortalHeader({
             <LogOut className="h-4 w-4" />
           </button>
         </div>
-        {showMobileMenu && (
-          <nav aria-label="Customer navigation" className={`absolute inset-x-0 top-full z-40 grid grid-cols-2 gap-2 border-t p-3 shadow-xl sm:grid-cols-3 xl:hidden ${bgCard}`}>
-            {tabs.map(([id, label]) => (
+      </div>
+    </header>
+    <aside className={`customer-portal-sidebar hidden xl:flex ${bgCard}`} aria-label="Customer navigation">
+      <div className="customer-portal-sidebar__heading">
+        <p>Customer workspace</p>
+        <span>ACCOUNT</span>
+      </div>
+      <nav className="customer-portal-sidebar__nav" aria-label="Customer sections">
+        {tabs.map(([id, label, Icon]) => (
+          <button
+            type="button"
+            key={id}
+            aria-current={customerPortalTab === id ? "page" : undefined}
+            onClick={() => setCustomerPortalTab(id)}
+            className={customerPortalTab === id ? "is-active" : ""}
+          >
+            <Icon aria-hidden="true" size={18} />
+            <span>{label}</span>
+            {id === "notifications" && unreadCount > 0 && (
+              <span className="customer-portal-sidebar__count">
+                {unreadCount > 99 ? "99+" : unreadCount}
+              </span>
+            )}
+          </button>
+        ))}
+      </nav>
+      <div className="customer-portal-sidebar__account">
+        <span className="customer-portal-sidebar__status" aria-hidden="true" />
+        <span>Secure customer access</span>
+      </div>
+    </aside>
+    {showMobileMenu && (
+      <div className="customer-portal-drawer-layer">
+        <button
+          type="button"
+          className="customer-portal-drawer-backdrop"
+          aria-label="Close customer navigation"
+          onClick={closeMobileMenu}
+        />
+        <aside
+          id="customer-mobile-navigation"
+          ref={mobileDrawer}
+          className={`customer-portal-drawer ${bgCard}`}
+          role="dialog"
+          aria-modal="true"
+          aria-label="Customer navigation"
+        >
+          <div className="customer-portal-sidebar__heading">
+            <p>Customer workspace</p>
+            <button type="button" aria-label="Close navigation" onClick={closeMobileMenu}>
+              <X size={18} aria-hidden="true" />
+            </button>
+          </div>
+          <nav className="customer-portal-sidebar__nav" aria-label="Customer sections">
+            {tabs.map(([id, label, Icon]) => (
               <button
-                key={id}
                 type="button"
+                key={id}
                 aria-current={customerPortalTab === id ? "page" : undefined}
                 onClick={() => {
                   setCustomerPortalTab(id);
-                  setShowMobileMenu(false);
+                  closeMobileMenu();
                 }}
-                className={`min-h-11 rounded-xl border px-3 text-left text-xs font-semibold ${
-                  customerPortalTab === id
-                    ? "border-[#E50914]/20 bg-[#E50914]/10 text-[#E50914]"
-                    : `${bgSurface} hover:border-[#E50914]/30`
-                }`}
+                className={customerPortalTab === id ? "is-active" : ""}
               >
-                {label}
-                {id === "notifications" && unreadCount > 0 ? ` (${unreadCount})` : ""}
+                <Icon aria-hidden="true" size={18} />
+                <span>{label}</span>
+                {id === "notifications" && unreadCount > 0 && (
+                  <span className="customer-portal-sidebar__count">
+                    {unreadCount > 99 ? "99+" : unreadCount}
+                  </span>
+                )}
               </button>
             ))}
           </nav>
-        )}
+        </aside>
       </div>
-    </header>
+    )}
+    </>
   );
 }

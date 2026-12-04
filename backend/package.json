@@ -21,8 +21,12 @@
     "platform-admin:provision": "node --env-file=.env.local scripts/provision-platform-admin.js",
     "test:billing": "node --test src/services/razorpay.service.test.js src/services/official-subscription-plans.test.js src/services/subscription-billing.service.test.js src/services/subscription-billing-invoice-pdf.service.test.js src/services/subscription-limits.service.test.js src/services/customer-subscription.service.test.js src/services/customer-subscription-receipt.service.test.js src/services/customer-assistant.service.test.js src/services/subscription-auto-renewal.service.test.js src/services/subscription-auto-renewal.scheduler.test.js src/services/organization-subscription-auto-renewal.service.test.js src/controllers/subscription-billing.controller.test.js src/controllers/subscription-billing-webhook.service.test.js src/controllers/customer-billing-pdf.test.js"
   },
+  "engines": {
+    "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
+  },
   "dependencies": {
-    "@prisma/client": "^6.19.3",
+    "@prisma/adapter-pg": "7.10.1",
+    "@prisma/client": "7.10.1",
     "axios": "^1.21.1",
     "bcryptjs": "^3.0.3",
     "cors": "^2.8.6",
@@ -38,11 +42,18 @@
     "qrcode": "^1.5.4",
     "razorpay": "^2.9.8",
     "sharp": "^0.35.6",
-    "xlsx": "^0.18.5"
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
     "nodemon": "^3.1.14",
-    "prisma": "^6.19.3"
+    "prisma": "7.10.1"
+  },
+  "overrides": {
+    "prisma": {
+      "@prisma/config": {
+        "effect": "3.22.1"
+      }
+    }
   }
 }

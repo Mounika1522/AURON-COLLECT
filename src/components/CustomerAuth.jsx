@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { CheckCircle2 } from "lucide-react";
 import { apiRequest } from "../services/api";
 
 const initialForm = {
@@ -183,8 +184,9 @@ export default function CustomerAuth({
       </div>
 
       {message && (
-        <div key={`message-${message}`} role="status" className="mb-4 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 motion-fade-enter">
-          {message}
+        <div key={`message-${message}`} data-feedback-type="success" role="status" className="mb-4 flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-300 motion-fade-enter">
+          <CheckCircle2 className="h-4 w-4 shrink-0" aria-hidden="true" />
+          <span>{message}</span>
         </div>
       )}
       {error && (
@@ -259,7 +261,7 @@ export default function CustomerAuth({
           <p className={`text-[11px] leading-relaxed ${textMuted}`}>
             Your email and phone must match the details on your CRM customer record. Registration does not create a CRM customer.
           </p>
-          <button className={buttonClass} disabled={busy} type="submit">
+          <button data-auron-effects className={buttonClass} disabled={busy} type="submit">
             {busy ? "Creating account..." : "Create customer account"}
           </button>
           <button className={`w-full py-2 text-xs ${textMuted}`} onClick={() => setMode("login")} type="button">
@@ -292,7 +294,7 @@ export default function CustomerAuth({
               value={form.password}
             />
           </label>
-          <button className={buttonClass} disabled={busy} type="submit">
+          <button data-auron-effects className={buttonClass} disabled={busy} type="submit">
             {busy ? "Signing in..." : "Sign in to customer portal"}
           </button>
           <div className="flex flex-wrap justify-between gap-2 text-xs">
@@ -327,7 +329,7 @@ export default function CustomerAuth({
               value={otp}
             />
           </label>
-          <button className={buttonClass} disabled={busy || otp.length !== 6} type="submit">
+          <button data-auron-effects className={buttonClass} disabled={busy || otp.length !== 6} type="submit">
             {busy ? "Verifying..." : "Verify email"}
           </button>
           <button
@@ -357,7 +359,7 @@ export default function CustomerAuth({
               value={email}
             />
           </label>
-          <button className={buttonClass} disabled={busy} type="submit">
+          <button data-auron-effects className={buttonClass} disabled={busy} type="submit">
             {busy ? "Submitting..." : mode === "resend" ? "Request verification code" : "Request reset link"}
           </button>
           <button className={`w-full py-2 text-xs ${textMuted}`} onClick={() => setMode("login")} type="button">
@@ -392,7 +394,7 @@ export default function CustomerAuth({
               value={confirmPassword}
             />
           </label>
-          <button className={buttonClass} disabled={busy} type="submit">
+          <button data-auron-effects className={buttonClass} disabled={busy} type="submit">
             {busy ? "Updating..." : "Reset password"}
           </button>
         </form>

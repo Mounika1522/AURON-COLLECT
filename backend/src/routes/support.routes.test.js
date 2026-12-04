@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import crypto from "node:crypto";
 import express from "express";
 import jwt from "jsonwebtoken";
-import test, { after, before } from "node:test";
+import test, { after, afterEach, before } from "node:test";
 import prisma from "../config/prisma.js";
 import {
   CUSTOMER_AUTH_COOKIE,
@@ -60,6 +60,10 @@ after(async () => {
   else process.env.JWT_SECRET = originalJwtSecret;
 });
 
+afterEach(() => {
+  activeBusinessAccount = true;
+});
+
 test("Business Support rejects unauthenticated and customer-portal sessions", async () => {
   const unauthenticated = await fetch(`${baseUrl}/api/support/tickets`);
   assert.equal(unauthenticated.status, 401);
@@ -76,7 +80,7 @@ test("Business Support requires an active staff account and scopes listing to it
   const inactive = await fetch(`${baseUrl}/api/support/tickets`, {
     headers: { Cookie: `${STAFF_AUTH_COOKIE}=${token}` },
   });
-  assert.equal(inactive.status, 403);
+  assert.equal(inactive.status, 401);
 
   activeBusinessAccount = true;
   const response = await fetch(`${baseUrl}/api/support/tickets`, {

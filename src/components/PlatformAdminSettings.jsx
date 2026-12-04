@@ -19,6 +19,7 @@ import {
   updatePlatformApplicationPreferences,
   updatePlatformInformation,
 } from "../services/platform-admin-settings";
+import { beginThemeTransition } from "../services/theme-transition";
 
 const TABS = [
   { id: "information", label: "Platform Information" },
@@ -266,7 +267,9 @@ export default function PlatformAdminSettings({ darkMode = true, onThemeChange }
         ...response.settings.branding,
       });
       setPreferenceDraft(response.settings.applicationPreferences);
-      onThemeChange?.(response.settings.branding.platformTheme === "dark");
+      const nextDarkMode = response.settings.branding.platformTheme === "dark";
+      if (darkMode !== nextDarkMode) beginThemeTransition();
+      onThemeChange?.(nextDarkMode);
       setSuccessMessage(response.message || "Platform settings updated.");
     } catch (error) {
       setErrors((current) => ({ ...current, [section]: error.message || "Unable to save platform settings." }));
@@ -323,7 +326,7 @@ export default function PlatformAdminSettings({ darkMode = true, onThemeChange }
       </header>
 
       {successMessage && (
-        <div className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm" role="status">
+        <div data-feedback-type="success" className="rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-4 py-3 text-sm" role="status">
           <CheckCircle2 className="mr-2 inline text-emerald-400" size={16} aria-hidden="true" />
           {successMessage}
         </div>

@@ -30,6 +30,9 @@ test("Platform Admin dashboard starts in a loading state without fabricated valu
   );
 
   assert.match(markup, /aria-current="page"/);
+  assert.match(markup, /id="platform-admin-profile-menu"[^>]*aria-hidden="true"/);
+  assert.match(markup, /aria-hidden="true" inert=""/);
+  assert.match(markup, /class="[^"]*dropdown-motion/);
   assert.equal((markup.match(/aria-label="Loading dashboard metrics"/g) || []).length, 8);
   assert.match(markup, /Organisation Growth/);
   assert.match(markup, /Revenue Analytics/);

@@ -26,7 +26,7 @@ export default function DashboardCharts({
 }) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
-      <div className={`min-w-0 p-5 rounded-2xl border ${bgCard} lg:col-span-2`}>
+      <div className={`dashboard-card-enter min-w-0 p-5 rounded-2xl border ${bgCard} lg:col-span-2`}>
         <div className="flex items-center justify-between mb-4 gap-3">
           <div className="min-w-0">
             <h3 className="text-sm font-bold">Net Billed vs. Collected Recovery Trend</h3>
@@ -76,7 +76,8 @@ export default function DashboardCharts({
                   fill="url(#billedGrad)"
                   name="Net Billed"
                   isAnimationActive={!prefersReducedMotion}
-                  animationDuration={450}
+                  animationDuration={520}
+                  animationEasing="ease-out"
                 />
                 <Area
                   type="monotone"
@@ -86,7 +87,8 @@ export default function DashboardCharts({
                   fill="url(#collGrad)"
                   name="Collected"
                   isAnimationActive={!prefersReducedMotion}
-                  animationDuration={450}
+                  animationDuration={520}
+                  animationEasing="ease-out"
                 />
               </AreaChart>
             </ResponsiveContainer>
@@ -100,7 +102,7 @@ export default function DashboardCharts({
         </div>
       </div>
 
-      <div className={`min-w-0 p-5 rounded-2xl border ${bgCard}`}>
+      <div className={`dashboard-card-enter min-w-0 p-5 rounded-2xl border ${bgCard}`}>
         <h3 className="text-sm font-bold mb-1">Ageing Bucket Distribution</h3>
         <p className={`text-xs mb-4 ${textMuted}`}>
           Outstanding receivables by overdue days • {selectedDashboardCurrency || "N/A"}
@@ -125,7 +127,8 @@ export default function DashboardCharts({
                   radius={[0, 6, 6, 0]}
                   name="Outstanding"
                   isAnimationActive={!prefersReducedMotion}
-                  animationDuration={450}
+                  animationDuration={520}
+                  animationEasing="ease-out"
                 >
                   {ageingChartData.map((entry, index) => (
                     <Cell

@@ -60,7 +60,8 @@ export default function AdminHeader({
   bgCard,
   bgSurface,
   textMuted,
-    primaryColor,
+  primaryColor,
+  mobileMenuOpen = false,
   setMobileMenuOpen,
 }) {
   const [showNotifications, setShowNotifications] = useState(false);
@@ -194,6 +195,10 @@ export default function AdminHeader({
       {/* LEFT SIDE */}
       <div className="flex items-center space-x-3 min-w-0">
         <button
+          type="button"
+          aria-label="Open business navigation"
+          aria-controls="business-mobile-navigation"
+          aria-expanded={mobileMenuOpen}
           onClick={() => setMobileMenuOpen(true)}
           className={`lg:hidden p-2 rounded-lg border ${bgSurface}`}
         >
@@ -232,6 +237,8 @@ export default function AdminHeader({
         <div className="relative" ref={notificationsRoot}>
           <button
             ref={notificationsTrigger}
+            type="button"
+            aria-label={`Notifications${unreadCount ? `, ${unreadCount} unread` : ""}`}
             aria-expanded={showNotifications}
             aria-controls="admin-notifications-dropdown"
             onClick={() => {
@@ -330,6 +337,8 @@ export default function AdminHeader({
         <div className="relative" ref={profileRoot}>
           <button
             ref={profileTrigger}
+            type="button"
+            aria-label={`Open profile menu for ${currentUser?.name || "account"}`}
             aria-expanded={showProfile}
             aria-controls="admin-profile-dropdown"
             onClick={() => {

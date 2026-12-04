@@ -26,11 +26,29 @@ test("public landing preserves its branding, plans, sections, and destinations",
   );
 
   assert.match(markup, /<h1[^>]*>AURON COLLECT<\/h1>/);
+  assert.match(markup, /cinematic-intro__sweep/);
+  assert.match(markup, /Official Website/);
+  assert.match(markup, /Skip intro/);
   assert.match(markup, /Track Every Invoice\. Follow Up Smarter\. Collect Faster\./);
+  assert.match(markup, /Toggle dark and light theme/);
   assert.match(markup, /landing-hero__watermark/);
+  assert.match(markup, /landing-hero__title/);
+  assert.match(markup, /landing-hero__subtitle/);
+  assert.match(markup, /landing-cta/);
+  assert.match(markup, /data-auron-magnetic="true"/);
+  assert.match(markup, /landing-showcase-float/);
+  assert.match(markup, /data-auron-spotlight="true"/);
   assert.match(markup, /landing-watermark--product/);
   assert.match(markup, /data-landing-reveal/);
+  assert.match(markup, /landing-feature-card/);
+  assert.match(markup, /landing-benefit-card/);
+  assert.match(markup, /landing-workflow-card/);
+  assert.match(markup, /landing-pricing-card--featured/);
+  assert.match(markup, /landing-nav-link/);
   assert.match(markup, /aria-label="Open navigation"/);
+  assert.match(markup, /aria-controls="landing-mobile-navigation"/);
+  assert.match(markup, /aria-hidden="true" inert="" data-open="false"/);
+  assert.match(markup, /landing-footer-link/);
   assert.match(markup, /xl:hidden/);
   assert.match(markup, /xl:flex/);
   assert.match(markup, /Starter/);
@@ -45,6 +63,7 @@ test("public landing preserves its branding, plans, sections, and destinations",
   for (const href of [
     "/",
     "#product",
+    "#benefits",
     "#workflow",
     "#pricing",
     "#contact",

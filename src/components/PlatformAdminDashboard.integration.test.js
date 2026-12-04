@@ -9,6 +9,7 @@ const dom = new JSDOM("<!doctype html><html><body></body></html>", {
   url: "http://localhost/platform-admin/dashboard",
 });
 globalThis.window = dom.window;
+window.matchMedia = () => ({ matches: true });
 globalThis.document = dom.window.document;
 globalThis.HTMLElement = dom.window.HTMLElement;
 globalThis.MouseEvent = dom.window.MouseEvent;
@@ -129,6 +130,34 @@ test("shows loading skeletons and renders returned metrics", async () => {
     assert.equal(totalOrganisationsCard.querySelector("p.mt-4").textContent, "3");
     assert.equal(activeOrganisationsCard.querySelector("p.mt-4").textContent, "2");
     assert.equal(screen.queryByLabelText("Loading dashboard metrics"), null);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("profile menu opens and closes with the shared transition and hidden-state semantics", () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = () => new Promise(() => {});
+  try {
+    renderDashboard();
+    const trigger = screen.getByRole("button", { name: "Open admin profile menu" });
+    const menu = document.getElementById("platform-admin-profile-menu");
+
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    assert.equal(menu.getAttribute("aria-hidden"), "true");
+    assert.equal(menu.hasAttribute("inert"), true);
+
+    fireEvent.click(trigger);
+    assert.equal(trigger.getAttribute("aria-expanded"), "true");
+    assert.equal(menu.getAttribute("aria-hidden"), "false");
+    assert.equal(menu.hasAttribute("inert"), false);
+    assert.equal(menu.getAttribute("data-open"), "true");
+    assert.match(menu.className, /dropdown-motion/);
+
+    fireEvent.click(trigger);
+    assert.equal(trigger.getAttribute("aria-expanded"), "false");
+    assert.equal(menu.getAttribute("data-open"), "false");
+    assert.equal(menu.hasAttribute("inert"), true);
   } finally {
     globalThis.fetch = originalFetch;
   }

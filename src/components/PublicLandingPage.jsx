@@ -12,9 +12,12 @@ import {
   Workflow,
   X
 } from "lucide-react";
+import ThemeToggle from "./ThemeToggle";
+import CinematicIntro from "./CinematicIntro";
 
 const navigation = [
   ["product", "Product"],
+  ["benefits", "Benefits"],
   ["workflow", "How it works"],
   ["pricing", "Pricing"],
   ["contact", "Contact"]
@@ -71,6 +74,24 @@ const workflowSteps = [
   }
 ];
 
+const benefits = [
+  {
+    icon: BarChart3,
+    title: "Know what needs attention",
+    description: "Use ageing, collection queues and reports to see what is due and what should move next."
+  },
+  {
+    icon: Workflow,
+    title: "Keep customer context close",
+    description: "Connect customer records, invoices, tasks and promises in the same collections workspace."
+  },
+  {
+    icon: CircleDollarSign,
+    title: "Follow each payment to its record",
+    description: "Allocate receipts and review statements alongside open balances and collection activity."
+  }
+];
+
 const plans = [
   { name: "Starter", price: "₹999", description: "per month" },
   { name: "Growth", price: "₹2,499", description: "per month" },
@@ -81,17 +102,37 @@ const plans = [
 const businessSignupHref = "/?view=business-signup";
 const currentYear = new Date().getFullYear();
 
+const readInitialTheme = () => {
+  if (typeof window === "undefined") return true;
+  try {
+    const saved = window.localStorage.getItem("auron_collect_theme");
+    return saved ? saved === "dark" : true;
+  } catch {
+    return true;
+  }
+};
+
 export default function PublicLandingPage() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [darkMode, setDarkMode] = useState(readInitialTheme);
   const landingPageRef = useRef(null);
+  const mobileMenuButtonRef = useRef(null);
 
   const closeMenu = () => setMobileMenuOpen(false);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("auron_collect_theme", darkMode ? "dark" : "light");
+    } catch {
+      // Theme selection remains usable when browser storage is unavailable.
+    }
+  }, [darkMode]);
 
   useEffect(() => {
     const landingPage = landingPageRef.current;
     if (
       !landingPage ||
-      window.matchMedia("(prefers-reduced-motion: reduce)").matches ||
+      window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true ||
       !("IntersectionObserver" in window)
     ) {
       return undefined;
@@ -115,9 +156,29 @@ export default function PublicLandingPage() {
     return () => observer.disconnect();
   }, []);
 
+  useEffect(() => {
+    if (!mobileMenuOpen) return undefined;
+
+    const handleKeyDown = (event) => {
+      if (event.key === "Escape") {
+        setMobileMenuOpen(false);
+        mobileMenuButtonRef.current?.focus();
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [mobileMenuOpen]);
+
   return (
-    <div ref={landingPageRef} className="landing-page min-h-screen bg-white text-slate-900">
-      <header className="sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
+    <>
+      <CinematicIntro portal="public" />
+      <div
+        ref={landingPageRef}
+        className="landing-page min-h-screen text-slate-900"
+        data-theme={darkMode ? "dark" : "light"}
+      >
+      <header className="landing-nav sticky top-0 z-40 border-b border-slate-200/80 bg-white/95 backdrop-blur">
         <div className="mx-auto flex h-[4.5rem] max-w-7xl items-center justify-between gap-4 px-4 sm:px-6 lg:px-8">
           <a href="/" className="flex shrink-0 items-center gap-3" aria-label="AURON COLLECT home">
             <img
@@ -135,12 +196,12 @@ export default function PublicLandingPage() {
             </span>
           </a>
 
-          <nav aria-label="Main navigation" className="hidden items-center gap-7 xl:flex">
+          <nav aria-label="Main navigation" className="landing-main-nav hidden items-center gap-7 xl:flex">
             {navigation.map(([id, label]) => (
               <a
                 key={id}
                 href={`#${id}`}
-                className="text-sm font-semibold text-slate-600 transition hover:text-[#E50914]"
+                className="landing-nav-link text-sm font-semibold text-slate-600 transition hover:text-[#E50914]"
               >
                 {label}
               </a>
@@ -148,21 +209,26 @@ export default function PublicLandingPage() {
           </nav>
 
           <div className="hidden items-center gap-2 xl:flex">
+            <ThemeToggle
+              darkMode={darkMode}
+              setDarkMode={setDarkMode}
+              bgSurface={darkMode ? "border-white/15 bg-white/5" : "border-slate-300 bg-slate-100"}
+            />
             <a
               href="/?view=customer-login"
-              className="rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
+              className="landing-cta rounded-lg px-3 py-2 text-sm font-semibold text-slate-700 transition hover:bg-slate-100"
             >
               Customer Login
             </a>
             <a
               href="/?view=business-login"
-              className="rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-bold text-[#102038] transition hover:border-[#102038] hover:bg-slate-50"
+              className="landing-cta rounded-lg border border-slate-300 px-3.5 py-2 text-sm font-bold text-[#102038] transition hover:border-[#102038] hover:bg-slate-50"
             >
               Business Login
             </a>
             <a
               href={businessSignupHref}
-              className="rounded-lg bg-[#E50914] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#bd0710] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E50914]"
+              className="landing-cta rounded-lg bg-[#E50914] px-4 py-2.5 text-sm font-bold text-white shadow-sm transition hover:bg-[#bd0710] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#E50914]"
             >
               Business Sign Up
             </a>
@@ -170,67 +236,81 @@ export default function PublicLandingPage() {
               href="/?view=admin-login"
               aria-label="Alpha Auron Admin Login"
               title="Alpha Auron Admin Login"
-              className="rounded-lg px-2 py-2 text-xs font-semibold text-slate-500 transition hover:text-[#E50914]"
+              className="landing-nav-link rounded-lg px-2 py-2 text-xs font-semibold text-slate-500 transition hover:text-[#E50914]"
             >
               Admin Login
             </a>
           </div>
 
-          <button
-            type="button"
-            className="grid h-10 w-10 place-items-center rounded-lg border border-slate-200 text-[#102038] xl:hidden"
-            aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
-            aria-expanded={mobileMenuOpen}
-            onClick={() => setMobileMenuOpen((open) => !open)}
-          >
-            {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-          </button>
+          <div className="flex items-center gap-2 xl:hidden">
+            <ThemeToggle
+              darkMode={darkMode}
+              setDarkMode={setDarkMode}
+              bgSurface={darkMode ? "border-white/15 bg-white/5" : "border-slate-300 bg-slate-100"}
+            />
+            <button
+              ref={mobileMenuButtonRef}
+              type="button"
+              className="landing-menu-trigger grid h-10 w-10 place-items-center rounded-lg border border-slate-200 text-[#102038] xl:hidden"
+              aria-label={mobileMenuOpen ? "Close navigation" : "Open navigation"}
+              aria-controls="landing-mobile-navigation"
+              aria-expanded={mobileMenuOpen}
+              onClick={() => setMobileMenuOpen((open) => !open)}
+            >
+              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+            </button>
+          </div>
         </div>
 
-        {mobileMenuOpen && (
-          <nav aria-label="Mobile navigation" className="border-t border-slate-200 bg-white px-4 py-4 xl:hidden">
-            <div className="mx-auto grid max-w-7xl gap-1">
-              {navigation.map(([id, label]) => (
-                <a
-                  key={id}
-                  href={`#${id}`}
-                  onClick={closeMenu}
-                  className="rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-                >
-                  {label}
-                </a>
-              ))}
+        <nav
+          id="landing-mobile-navigation"
+          aria-label="Mobile navigation"
+          aria-hidden={!mobileMenuOpen}
+          inert={!mobileMenuOpen}
+          data-open={mobileMenuOpen}
+          className="landing-mobile-menu border-t border-slate-200 bg-white px-4 py-4 xl:hidden"
+        >
+          <div className="mx-auto grid max-w-7xl gap-1">
+            {navigation.map(([id, label]) => (
               <a
-                href="/?view=business-login"
+                key={id}
+                href={`#${id}`}
                 onClick={closeMenu}
-                className="mt-2 rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-bold text-[#102038]"
+                className="landing-nav-link rounded-lg px-3 py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
               >
-                Business Login
+                {label}
               </a>
-              <a
-                href="/?view=business-signup"
-                onClick={closeMenu}
-                className="rounded-lg bg-[#E50914] px-3 py-2.5 text-center text-sm font-bold text-white"
-              >
-                Business Sign Up
-              </a>
-              <a
-                href="/?view=customer-login"
-                onClick={closeMenu}
-                className="rounded-lg px-3 py-2.5 text-center text-sm font-semibold text-slate-700"
-              >
-                Customer Login
-              </a>
-              <a
-                href="/?view=admin-login"
-                onClick={closeMenu}
-                className="rounded-lg px-3 py-2.5 text-center text-xs font-semibold text-slate-500"
-              >
-                Alpha Auron Admin Login
-              </a>
-            </div>
-          </nav>
-        )}
+            ))}
+            <a
+              href="/?view=business-login"
+              onClick={closeMenu}
+              className="landing-cta mt-2 rounded-lg border border-slate-300 px-3 py-2.5 text-center text-sm font-bold text-[#102038]"
+            >
+              Business Login
+            </a>
+            <a
+              href="/?view=business-signup"
+              onClick={closeMenu}
+              className="landing-cta rounded-lg bg-[#E50914] px-3 py-2.5 text-center text-sm font-bold text-white"
+            >
+              Business Sign Up
+            </a>
+            <a
+              href="/?view=customer-login"
+              onClick={closeMenu}
+              className="landing-cta rounded-lg px-3 py-2.5 text-center text-sm font-semibold text-slate-700"
+            >
+              Customer Login
+            </a>
+            <a
+              href="/?view=admin-login"
+              onClick={closeMenu}
+              className="landing-cta rounded-lg px-3 py-2.5 text-center text-xs font-semibold text-slate-500"
+            >
+              Alpha Auron Admin Login
+            </a>
+          </div>
+        </nav>
       </header>
 
       <main>
@@ -246,33 +326,35 @@ export default function PublicLandingPage() {
             className="landing-hero__watermark"
           />
           <div className="relative z-10 mx-auto grid max-w-7xl items-center gap-12 px-4 py-16 sm:px-6 sm:py-20 lg:grid-cols-[1.05fr_0.95fr] lg:gap-16 lg:px-8 lg:py-28">
-            <div className="page-enter max-w-2xl">
+            <div className="landing-hero-copy page-enter max-w-2xl">
               <div className="mb-6 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3.5 py-2 text-xs font-bold tracking-wide text-slate-200">
                 <span className="h-2 w-2 rounded-full bg-[#E50914]" />
                 RECEIVABLES, MADE MORE MANAGEABLE
               </div>
-              <p className="mb-3 text-sm font-bold uppercase tracking-[0.18em] text-red-300">
+              <p className="landing-hero__brand mb-3 text-sm font-bold uppercase tracking-[0.18em] text-red-300">
                 AURON COLLECT by Alpha Auron
               </p>
-              <h1 className="max-w-3xl text-4xl font-black leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-7xl">
+              <h1 className="landing-hero__title max-w-3xl text-4xl font-black leading-[1.08] tracking-tight text-white sm:text-5xl lg:text-7xl">
                 AURON COLLECT
               </h1>
-              <p className="mt-4 max-w-3xl text-xl font-bold leading-tight tracking-tight text-white sm:text-2xl lg:text-3xl">
+              <p className="landing-hero__subtitle mt-4 max-w-3xl text-xl font-bold leading-tight tracking-tight text-white sm:text-2xl lg:text-3xl">
                 Track Every Invoice. Follow Up Smarter. Collect Faster.
               </p>
-              <p className="mt-6 max-w-xl text-base leading-7 text-slate-300 sm:text-lg sm:leading-8">
+              <p className="landing-hero__description mt-6 max-w-xl text-base leading-7 text-slate-300 sm:text-lg sm:leading-8">
                 Bring invoices, follow-ups, payments, and collection reporting into one focused workspace for your business team.
               </p>
-              <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+              <div className="landing-hero__actions mt-8 flex flex-col gap-3 sm:flex-row">
                 <a
                   href={businessSignupHref}
-                  className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#E50914] px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-red-950/30 transition hover:-translate-y-0.5 hover:bg-[#bd0710]"
+                  data-auron-magnetic
+                  className="landing-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-[#E50914] px-6 py-3 text-sm font-extrabold text-white shadow-lg shadow-red-950/30 transition hover:bg-[#bd0710]"
                 >
-                  Create a Business Account <ArrowRight className="h-4 w-4" />
+                  <span>Create a Business Account</span>
+                  <ArrowRight className="h-4 w-4" />
                 </a>
                 <a
                   href="/?view=business-login"
-                  className="inline-flex min-h-12 items-center justify-center rounded-xl border border-white/25 px-6 py-3 text-sm font-bold text-white transition hover:border-white/50 hover:bg-white/5"
+                  className="landing-cta inline-flex min-h-12 items-center justify-center rounded-xl border border-white/25 px-6 py-3 text-sm font-bold text-white transition hover:border-white/50 hover:bg-white/5"
                 >
                   Business Login
                 </a>
@@ -284,9 +366,15 @@ export default function PublicLandingPage() {
               </div>
             </div>
 
-            <div className="relative mx-auto w-full max-w-xl page-enter lg:justify-self-end">
-              <div className="absolute -inset-5 rounded-[2rem] bg-[#E50914]/10 blur-2xl" />
-              <div className="relative rounded-3xl border border-white/10 bg-[#111F33] p-4 shadow-2xl shadow-black/30 sm:p-6">
+            <div className="landing-showcase relative mx-auto w-full max-w-xl page-enter lg:justify-self-end">
+              <div className="pointer-events-none absolute -inset-5 rounded-[2rem] bg-[#E50914]/10 blur-2xl" />
+              <div data-auron-spotlight className="landing-showcase-card relative rounded-3xl border border-white/10 bg-[#111F33] p-4 shadow-2xl shadow-black/30 sm:p-6">
+                <span className="landing-showcase-float landing-showcase-float--one" aria-hidden="true">
+                  <FileCheck2 className="h-4 w-4" />
+                </span>
+                <span className="landing-showcase-float landing-showcase-float--two" aria-hidden="true">
+                  <CircleDollarSign className="h-4 w-4" />
+                </span>
                 <div className="flex items-start justify-between gap-4 border-b border-white/10 pb-5">
                   <div>
                     <p className="text-xs font-semibold text-slate-400">A clearer collections workspace</p>
@@ -335,7 +423,7 @@ export default function PublicLandingPage() {
               </p>
             </div>
           </div>
-          <a href="#product" className="absolute bottom-5 left-1/2 hidden -translate-x-1/2 items-center gap-2 text-xs font-semibold text-slate-400 transition hover:text-white lg:inline-flex">
+          <a href="#product" className="landing-cta landing-cta--inline absolute bottom-5 left-1/2 hidden -translate-x-1/2 items-center gap-2 text-xs font-semibold text-slate-400 transition hover:text-white lg:inline-flex">
             Explore AURON COLLECT <ArrowDown className="h-3.5 w-3.5" />
           </a>
         </section>
@@ -351,15 +439,48 @@ export default function PublicLandingPage() {
                 AURON COLLECT helps teams see what is due, coordinate follow-ups, and understand collection activity without losing the customer and invoice context.
               </p>
             </div>
-            <div className="mt-11 grid gap-4 sm:grid-cols-2 lg:grid-cols-3" data-landing-reveal>
+            <div className="mt-11 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {features.map(({ icon: Icon, title, description }, index) => (
                 <article
                   key={title}
-                  className="landing-feature-card card-animate rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
-                  style={{ animationDelay: `${index * 45}ms` }}
+                  data-landing-reveal
+                  data-auron-spotlight
+                  className="landing-feature-card rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                  style={{ "--landing-reveal-delay": `${index * 45}ms` }}
                 >
                   <span className="landing-feature-icon grid h-11 w-11 place-items-center rounded-xl bg-[#E50914]/10 text-[#E50914]">
                     <Icon className="h-5 w-5" />
+                  </span>
+                  <h3 className="mt-5 text-base font-extrabold text-[#102038]">{title}</h3>
+                  <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
+                </article>
+              ))}
+            </div>
+          </div>
+        </section>
+
+        <section id="benefits" className="landing-benefits-band scroll-mt-24 border-y border-slate-200 px-4 py-16 sm:px-6 sm:py-20 lg:px-8">
+          <div className="mx-auto max-w-7xl">
+            <div className="mx-auto max-w-3xl text-center" data-landing-reveal>
+              <p className="text-xs font-extrabold uppercase tracking-[0.18em] text-[#E50914]">Benefits for your team</p>
+              <h2 className="mt-3 text-3xl font-black tracking-tight text-[#102038] sm:text-4xl">
+                Keep every collection decision connected to its context.
+              </h2>
+              <p className="mt-4 text-base leading-7 text-slate-600">
+                AURON COLLECT brings the records, follow-ups and payment activity your team already works with into one clear flow.
+              </p>
+            </div>
+            <div className="mt-10 grid gap-4 md:grid-cols-3">
+              {benefits.map(({ icon: Icon, title, description }, index) => (
+                <article
+                  key={title}
+                  data-landing-reveal
+                  data-auron-spotlight
+                  className="landing-benefit-card rounded-2xl border border-slate-200 bg-white p-6 shadow-sm"
+                  style={{ "--landing-reveal-delay": `${index * 65}ms` }}
+                >
+                  <span className="grid h-11 w-11 place-items-center rounded-xl bg-[#E50914]/10 text-[#E50914]">
+                    <Icon className="h-5 w-5" aria-hidden="true" />
                   </span>
                   <h3 className="mt-5 text-base font-extrabold text-[#102038]">{title}</h3>
                   <p className="mt-2 text-sm leading-6 text-slate-600">{description}</p>
@@ -381,14 +502,20 @@ export default function PublicLandingPage() {
               </p>
               <a
                 href={businessSignupHref}
-                className="mt-7 inline-flex items-center gap-2 text-sm font-extrabold text-[#E50914] transition hover:gap-3"
+                className="landing-cta landing-cta--inline mt-7 inline-flex items-center gap-2 text-sm font-extrabold text-[#E50914] transition hover:gap-3"
               >
                 Get started with your business <ArrowRight className="h-4 w-4" />
               </a>
             </div>
-            <div id="workflow" className="scroll-mt-24 space-y-3" data-landing-reveal>
-              {workflowSteps.map(({ number, title, description }) => (
-                <article key={number} className="flex gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:gap-5 sm:p-6">
+            <div id="workflow" className="scroll-mt-24 space-y-3">
+              {workflowSteps.map(({ number, title, description }, index) => (
+                <article
+                  key={number}
+                  data-landing-reveal
+                  data-auron-spotlight
+                  className="landing-workflow-card flex gap-4 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm sm:gap-5 sm:p-6"
+                  style={{ "--landing-reveal-delay": `${index * 65}ms` }}
+                >
                   <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#102038] text-sm font-black text-white">
                     {number}
                   </span>
@@ -413,15 +540,18 @@ export default function PublicLandingPage() {
                 Choose from the official AURON COLLECT plans. Enterprise pricing is tailored through Contact Sales.
               </p>
             </div>
-            <div className="mt-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4" data-landing-reveal>
+            <div className="mt-10 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
               {plans.map(({ name, price, description }, index) => (
                 <article
                   key={name}
+                  data-landing-reveal
+                  data-auron-spotlight
                   className={`landing-pricing-card relative flex min-h-56 flex-col rounded-2xl border p-6 ${
                     index === 1
-                      ? "border-[#E50914] bg-[#102038] text-white shadow-xl shadow-slate-900/10"
+                      ? "landing-pricing-card--featured border-[#E50914] bg-[#102038] text-white shadow-xl shadow-slate-900/10"
                       : "border-slate-200 bg-white text-[#102038] shadow-sm"
                   }`}
+                  style={{ "--landing-reveal-delay": `${index * 55}ms` }}
                 >
                   <h3 className="text-base font-extrabold">{name}</h3>
                   <p className={`mt-5 text-3xl font-black tracking-tight ${index === 1 ? "text-white" : "text-[#102038]"}`}>
@@ -432,7 +562,7 @@ export default function PublicLandingPage() {
                   </p>
                   <a
                     href={name === "Enterprise" ? "#contact" : businessSignupHref}
-                    className={`mt-auto inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-extrabold transition ${
+                    className={`landing-cta mt-auto inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-4 py-2 text-xs font-extrabold transition ${
                       index === 1
                         ? "bg-[#E50914] text-white hover:bg-[#bd0710]"
                         : "border border-slate-300 text-[#102038] hover:border-[#E50914] hover:text-[#E50914]"
@@ -466,7 +596,7 @@ export default function PublicLandingPage() {
                 href="https://alphaauron.com"
                 target="_blank"
                 rel="noreferrer"
-                className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#102038] transition hover:bg-slate-100"
+                className="landing-cta inline-flex min-h-12 items-center justify-center gap-2 rounded-xl bg-white px-5 py-3 text-sm font-extrabold text-[#102038] transition hover:bg-slate-100"
               >
                 Contact Alpha Auron <ArrowRight className="h-4 w-4" />
               </a>
@@ -477,7 +607,7 @@ export default function PublicLandingPage() {
 
       <footer className="landing-footer border-t border-slate-200 bg-slate-50 px-4 py-9 sm:px-6 lg:px-8">
         <div className="mx-auto flex max-w-7xl flex-col gap-6 sm:flex-row sm:items-center sm:justify-between">
-          <a href="/" className="flex items-center gap-3" aria-label="AURON COLLECT home">
+          <a href="/" className="landing-footer-brand flex items-center gap-3" aria-label="AURON COLLECT home">
             <img src="/auron-logo.png" alt="" className="h-9 w-9 object-contain" />
             <span>
               <span className="block text-xs font-black tracking-[0.12em] text-[#102038]">AURON COLLECT</span>
@@ -485,17 +615,18 @@ export default function PublicLandingPage() {
             </span>
           </a>
           <nav aria-label="Footer navigation" className="flex flex-wrap gap-x-5 gap-y-2 text-xs font-semibold text-slate-600">
-            <a href="/?view=business-login" className="hover:text-[#E50914]">Business Login</a>
-            <a href="/?view=business-signup" className="hover:text-[#E50914]">Business Sign Up</a>
-            <a href="/?view=customer-login" className="hover:text-[#E50914]">Customer Login</a>
-            <a href="/?view=admin-login" className="hover:text-[#E50914]">Alpha Auron Admin Login</a>
+            <a href="/?view=business-login" className="landing-footer-link hover:text-[#E50914]">Business Login</a>
+            <a href="/?view=business-signup" className="landing-footer-link hover:text-[#E50914]">Business Sign Up</a>
+            <a href="/?view=customer-login" className="landing-footer-link hover:text-[#E50914]">Customer Login</a>
+            <a href="/?view=admin-login" className="landing-footer-link hover:text-[#E50914]">Alpha Auron Admin Login</a>
           </nav>
         </div>
         <div className="mx-auto mt-7 max-w-7xl border-t border-slate-200 pt-5 text-[11px] text-slate-500">
           © {currentYear} Alpha Auron Private Limited. All rights reserved.
         </div>
       </footer>
-    </div>
+      </div>
+    </>
   );
 }
 

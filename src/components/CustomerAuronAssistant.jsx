@@ -29,10 +29,10 @@ export default function CustomerAuronAssistant({
   }, [onSessionExpired]);
   const dark = darkMode;
   const panel = dark
-    ? "border-[#333] bg-[#171717] text-white"
+    ? "border-[#293a50] bg-[#0f1b2c] text-white"
     : "border-slate-200 bg-white text-slate-900";
   const muted = dark ? "text-slate-400" : "text-slate-600";
-  const surface = dark ? "bg-[#222] border-[#333]" : "bg-slate-50 border-slate-200";
+  const surface = dark ? "bg-[#14243a] border-[#293a50]" : "bg-slate-50 border-slate-200";
 
   useEffect(() => {
     let active = true;
@@ -94,6 +94,7 @@ export default function CustomerAuronAssistant({
       {open && (
         <section
           aria-label="Auron customer assistant"
+          data-theme={dark ? "dark" : "light"}
           className={`customer-auron-window fixed z-50 flex flex-col overflow-hidden rounded-2xl border shadow-2xl ${panel}`}
         >
           <header className="flex items-center justify-between border-b border-inherit bg-[#e50914] px-4 py-3 text-white">
@@ -166,7 +167,7 @@ export default function CustomerAuronAssistant({
 
           {error && <p role="alert" className="px-4 pb-2 text-xs text-rose-500">{error}</p>}
           <form
-            className={`flex items-center gap-2 border-t p-3 ${dark ? "border-[#333]" : "border-slate-200"}`}
+            className={`flex items-center gap-2 border-t p-3 ${dark ? "border-[#293a50]" : "border-slate-200"}`}
             onSubmit={(event) => {
               event.preventDefault();
               ask();

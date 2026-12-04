@@ -12,13 +12,11 @@ import {
   LockKeyhole,
   LogOut,
   Menu,
-  Moon,
   Receipt,
   RefreshCw,
   Settings,
   ShieldCheck,
   MessageCircle,
-  Sun,
   TrendingUp,
   UserRound,
   Users,
@@ -34,6 +32,8 @@ import {
   XAxis,
   YAxis,
 } from "recharts";
+import AnimatedCounter from "./AnimatedCounter";
+import ThemeToggle from "./ThemeToggle";
 import {
   canViewPlatformAdminModule,
   getPlatformAdminPath,
@@ -56,6 +56,28 @@ import PlatformAdminReports from "./PlatformAdminReports";
 import PlatformAdminSupport from "./PlatformAdminSupport";
 
 const CURRENT_YEAR = new Date().getFullYear();
+const chartLoadingBarHeights = ["3rem", "5rem", "4rem", "8rem", "6rem", "10rem", "5rem"];
+
+function ChartLoadingPlaceholder({ label }) {
+  return (
+    <div
+      className="chart-loading mt-5 h-64 rounded-xl bg-slate-400/10"
+      role="status"
+      aria-label={label}
+    >
+      {chartLoadingBarHeights.map((height, index) => (
+        <span
+          key={index}
+          className="chart-loading__bar"
+          style={{
+            "--chart-loading-height": height,
+            "--chart-loading-delay": `${index * 70}ms`,
+          }}
+        />
+      ))}
+    </div>
+  );
+}
 
 const moduleIcons = {
   dashboard: LayoutDashboard,
@@ -200,7 +222,7 @@ function UnavailablePanel({ title, description, darkMode }) {
   );
 }
 
-function DashboardMetricValue({ metric, data, darkMode }) {
+function DashboardMetricValue({ metric, data, darkMode, prefersReducedMotion }) {
   const theme = themeClasses(darkMode);
   const value = data[metric.key];
 
@@ -218,8 +240,12 @@ function DashboardMetricValue({ metric, data, darkMode }) {
     return (
       <div className="mt-4 min-h-12 space-y-1">
         {value.map(({ currency, amount }) => (
-          <p key={currency} className="text-lg font-black tracking-tight">
-            {formatCurrency(amount, currency)}
+          <p key={currency} className="text-lg font-black tracking-tight tabular-nums">
+            <AnimatedCounter
+              value={Number(amount)}
+              format={(currentValue) => formatCurrency(currentValue, currency)}
+              prefersReducedMotion={prefersReducedMotion}
+            />
           </p>
         ))}
       </div>
@@ -227,8 +253,12 @@ function DashboardMetricValue({ metric, data, darkMode }) {
   }
 
   return (
-    <p className="mt-4 text-3xl font-black tracking-tight">
-      {countFormatter.format(value)}
+    <p className="mt-4 text-3xl font-black tracking-tight tabular-nums">
+      <AnimatedCounter
+        value={value}
+        format={(currentValue) => countFormatter.format(Math.round(currentValue))}
+        prefersReducedMotion={prefersReducedMotion}
+      />
     </p>
   );
 }
@@ -240,6 +270,10 @@ function DashboardOverview({ darkMode }) {
     error: "",
   });
   const [reloadKey, setReloadKey] = useState(0);
+  const [prefersReducedMotion, setPrefersReducedMotion] = useState(
+    () => typeof window !== "undefined"
+      && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches === true,
+  );
   const theme = themeClasses(darkMode);
   const { data, loading, error } = dashboardState;
   const metricValues = data?.metrics;
@@ -253,6 +287,20 @@ function DashboardOverview({ darkMode }) {
       error: "",
     }));
     setReloadKey((key) => key + 1);
+  }, []);
+
+  useEffect(() => {
+    const mediaQuery = window.matchMedia?.("(prefers-reduced-motion: reduce)");
+    if (!mediaQuery) return undefined;
+
+    const updatePreference = (event) => setPrefersReducedMotion(event.matches);
+    if (mediaQuery.addEventListener) {
+      mediaQuery.addEventListener("change", updatePreference);
+      return () => mediaQuery.removeEventListener("change", updatePreference);
+    }
+
+    mediaQuery.addListener?.(updatePreference);
+    return () => mediaQuery.removeListener?.(updatePreference);
   }, []);
 
   useEffect(() => {
@@ -305,6 +353,8 @@ function DashboardOverview({ darkMode }) {
             onClick={retryDashboardMetrics}
             disabled={loading}
             aria-label="Refresh dashboard metrics"
+            data-auron-effects
+            data-auron-magnetic
             className="inline-flex min-h-10 w-fit items-center gap-2 rounded-xl border border-slate-300/30 px-3 py-2 text-xs font-semibold transition hover:border-red-500/40 disabled:cursor-wait disabled:opacity-60"
           >
             <RefreshCw className={loading ? "animate-spin" : ""} size={15} aria-hidden="true" />
@@ -333,13 +383,14 @@ function DashboardOverview({ darkMode }) {
         </div>
       )}
 
-      <section aria-label="Platform metrics" className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+      <section aria-label="Platform metrics" className="kpi-stagger grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         {metrics.map((metric) => {
           const Icon = metric.icon;
           return (
           <article
             key={metric.key}
-            className={`rounded-2xl border p-4 transition duration-200 hover:-translate-y-0.5 hover:border-red-500/30 sm:p-5 ${theme.card}`}
+            data-auron-spotlight
+            className={`dashboard-card-enter rounded-2xl border p-4 transition duration-200 hover:-translate-y-0.5 hover:border-red-500/30 sm:p-5 ${theme.card}`}
           >
             <div className="flex items-start justify-between gap-3">
               <p className={`text-sm font-medium ${theme.muted}`}>{metric.label}</p>
@@ -354,7 +405,12 @@ function DashboardOverview({ darkMode }) {
               </div>
             ) : metricValues ? (
               <>
-                <DashboardMetricValue metric={metric} data={metricValues} darkMode={darkMode} />
+                <DashboardMetricValue
+                  metric={metric}
+                  data={metricValues}
+                  darkMode={darkMode}
+                  prefersReducedMotion={prefersReducedMotion}
+                />
                 <p className={`mt-2 text-xs ${theme.muted}`}>
                   {metric.key === "totalBusinessUsers"
                     ? "Staff accounts; excludes Platform Admins and CRM customers"
@@ -382,7 +438,7 @@ function DashboardOverview({ darkMode }) {
       </section>
 
       <section aria-label="Platform analytics" className="grid gap-5 xl:grid-cols-2">
-        <section className={`rounded-2xl border p-5 sm:p-6 ${theme.card}`}>
+        <section className={`dashboard-card-enter rounded-2xl border p-5 sm:p-6 ${theme.card}`}>
           <div className="flex items-start gap-3">
             <div className="rounded-xl bg-red-500/10 p-2.5 text-[#E50914]">
               <Activity aria-hidden="true" size={18} />
@@ -395,7 +451,7 @@ function DashboardOverview({ darkMode }) {
             </div>
           </div>
           {loading && !data ? (
-            <div className="mt-5 h-64 animate-pulse rounded-xl bg-slate-400/10" role="status" aria-label="Loading organisation growth chart" />
+            <ChartLoadingPlaceholder label="Loading organisation growth chart" />
           ) : !hasOrganizationGrowth ? (
             <div className={`mt-5 grid min-h-64 place-items-center rounded-xl border border-dashed ${theme.surface}`} role="status">
               <p className={`px-4 text-center text-sm ${theme.muted}`}>
@@ -410,14 +466,24 @@ function DashboardOverview({ darkMode }) {
                   <XAxis dataKey="month" tickFormatter={formatMonth} tick={{ fill: darkMode ? "#94A3B8" : "#64748B", fontSize: 11 }} />
                   <YAxis allowDecimals={false} tick={{ fill: darkMode ? "#94A3B8" : "#64748B", fontSize: 11 }} />
                   <Tooltip labelFormatter={formatMonth} />
-                  <Area type="monotone" dataKey="count" name="New organisations" stroke="#E50914" fill="#E50914" fillOpacity={0.16} />
+                  <Area
+                    type="monotone"
+                    dataKey="count"
+                    name="New organisations"
+                    stroke="#E50914"
+                    fill="#E50914"
+                    fillOpacity={0.16}
+                    isAnimationActive={!prefersReducedMotion}
+                    animationDuration={520}
+                    animationEasing="ease-out"
+                  />
                 </AreaChart>
               </ResponsiveContainer>
             </div>
           )}
         </section>
 
-        <section className={`rounded-2xl border p-5 sm:p-6 ${theme.card}`}>
+        <section className={`dashboard-card-enter rounded-2xl border p-5 sm:p-6 ${theme.card}`}>
           <div className="flex items-start gap-3">
             <div className="rounded-xl bg-red-500/10 p-2.5 text-[#E50914]">
               <TrendingUp aria-hidden="true" size={18} />
@@ -430,7 +496,7 @@ function DashboardOverview({ darkMode }) {
             </div>
           </div>
           {loading && !data ? (
-            <div className="mt-5 h-64 animate-pulse rounded-xl bg-slate-400/10" role="status" aria-label="Loading revenue chart" />
+            <ChartLoadingPlaceholder label="Loading revenue chart" />
           ) : revenueSeries.length === 0 ? (
             <div className={`mt-5 grid min-h-64 place-items-center rounded-xl border border-dashed ${theme.surface}`} role="status">
               <p className={`px-4 text-center text-sm ${theme.muted}`}>
@@ -467,6 +533,9 @@ function DashboardOverview({ darkMode }) {
                             stroke="#E50914"
                             fill="#E50914"
                             fillOpacity={0.16}
+                            isAnimationActive={!prefersReducedMotion}
+                            animationDuration={520}
+                            animationEasing="ease-out"
                           />
                         </AreaChart>
                       </ResponsiveContainer>
@@ -535,11 +604,27 @@ export default function PlatformAdminDashboard({
       typeof window === "undefined" ? "/platform-admin/dashboard" : window.location.pathname,
     )?.id || "dashboard",
   );
-  const [darkMode, setDarkMode] = useState(true);
+  const [darkMode, setDarkMode] = useState(() => {
+    try {
+      const saved = window.localStorage.getItem("auron_collect_theme");
+      return saved ? saved === "dark" : true;
+    } catch {
+      return true;
+    }
+  });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
   const theme = themeClasses(darkMode);
   const activeModule = PLATFORM_ADMIN_MODULES.find(({ id }) => id === activeModuleId);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem("auron_collect_theme", darkMode ? "dark" : "light");
+    } catch {
+      // Theme selection remains usable when browser storage is unavailable.
+    }
+  }, [darkMode]);
+
   const navigateTo = useCallback((moduleId, { replace = false } = {}) => {
     const path = getPlatformAdminPath(moduleId);
     if (!path) return;
@@ -589,7 +674,11 @@ export default function PlatformAdminDashboard({
   const adminRole = admin?.role || "Platform Admin";
 
   return (
-    <div className={`min-h-screen ${theme.canvas}`} data-testid="platform-admin-dashboard">
+    <div
+      className={`platform-admin-shell min-h-screen ${theme.canvas}`}
+      data-theme={darkMode ? "dark" : "light"}
+      data-testid="platform-admin-dashboard"
+    >
       {mobileNavOpen && (
         <button
           type="button"
@@ -694,15 +783,11 @@ export default function PlatformAdminDashboard({
           </div>
 
           <div className="flex shrink-0 items-center gap-2 sm:gap-3">
-            <button
-              type="button"
-              className={`rounded-xl border p-2.5 transition hover:border-red-500/40 ${theme.surface}`}
-              aria-label={`Switch to ${darkMode ? "light" : "dark"} theme`}
-              aria-pressed={!darkMode}
-              onClick={() => setDarkMode((value) => !value)}
-            >
-              {darkMode ? <Sun size={17} className="text-amber-300" /> : <Moon size={17} />}
-            </button>
+            <ThemeToggle
+              darkMode={darkMode}
+              setDarkMode={setDarkMode}
+              bgSurface={theme.surface}
+            />
             <button
               type="button"
               className={`relative rounded-xl border p-2.5 transition hover:border-red-500/40 ${theme.surface}`}
@@ -716,9 +801,11 @@ export default function PlatformAdminDashboard({
             <div className="relative">
               <button
                 type="button"
+                id="platform-admin-profile-trigger"
                 className={`flex min-h-11 items-center gap-2 rounded-xl border px-2.5 sm:px-3 ${theme.surface}`}
                 aria-label="Open admin profile menu"
                 aria-haspopup="menu"
+                aria-controls="platform-admin-profile-menu"
                 aria-expanded={profileMenuOpen}
                 onClick={() => setProfileMenuOpen((open) => !open)}
               >
@@ -731,43 +818,45 @@ export default function PlatformAdminDashboard({
                 </span>
                 <ChevronDown size={14} className={theme.muted} aria-hidden="true" />
               </button>
-              {profileMenuOpen && (
-                <div
-                  role="menu"
-                  aria-label="Admin profile actions"
-                  className={`absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 rounded-2xl border p-2 shadow-2xl ${theme.card}`}
-                >
-                  <div className="border-b border-white/10 px-3 py-2.5">
-                    <p className="truncate text-sm font-semibold">{admin?.email}</p>
-                    <p className={`mt-1 text-xs ${theme.muted}`}>{adminRole}</p>
-                  </div>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    disabled={!canViewPlatformAdminModule(admin, "profile")}
-                    className={`mt-1 flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-50`}
-                    onClick={() => navigateTo("profile")}
-                  >
-                    <UserRound size={16} aria-hidden="true" />
-                    Profile &amp; Security
-                  </button>
-                  <button
-                    type="button"
-                    role="menuitem"
-                    className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-red-400 hover:bg-red-500/10 disabled:opacity-60"
-                    disabled={isLoggingOut}
-                    onClick={onLogout}
-                  >
-                    <LogOut size={16} aria-hidden="true" />
-                    {isLoggingOut ? "Signing out…" : "Sign out"}
-                  </button>
+              <div
+                id="platform-admin-profile-menu"
+                role="menu"
+                aria-label="Admin profile actions"
+                aria-hidden={!profileMenuOpen}
+                inert={!profileMenuOpen}
+                data-open={profileMenuOpen}
+                className={`dropdown-motion absolute right-0 top-[calc(100%+0.5rem)] z-50 w-64 rounded-2xl border p-2 shadow-2xl ${theme.card}`}
+              >
+                <div className="border-b border-white/10 px-3 py-2.5">
+                  <p className="truncate text-sm font-semibold">{admin?.email}</p>
+                  <p className={`mt-1 text-xs ${theme.muted}`}>{adminRole}</p>
                 </div>
-              )}
+                <button
+                  type="button"
+                  role="menuitem"
+                  disabled={!canViewPlatformAdminModule(admin, "profile")}
+                  className="mt-1 flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm hover:bg-white/[0.07] disabled:cursor-not-allowed disabled:opacity-50"
+                  onClick={() => navigateTo("profile")}
+                >
+                  <UserRound size={16} aria-hidden="true" />
+                  Profile &amp; Security
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="flex min-h-10 w-full items-center gap-2 rounded-lg px-3 text-left text-sm text-red-400 hover:bg-red-500/10 disabled:opacity-60"
+                  disabled={isLoggingOut}
+                  onClick={onLogout}
+                >
+                  <LogOut size={16} aria-hidden="true" />
+                  {isLoggingOut ? "Signing out…" : "Sign out"}
+                </button>
+              </div>
             </div>
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
+        <main key={activeModuleId} className="platform-admin-main mx-auto w-full max-w-[1600px] px-4 py-6 sm:px-6 sm:py-8 lg:px-8">
           {logoutError && (
             <p className="mb-5 rounded-xl border border-red-500/30 bg-red-500/10 px-4 py-3 text-sm text-red-500" role="alert">
               {logoutError}

@@ -137,6 +137,14 @@ test("customer portal omits subscriptions while preserving business invoices and
 
     await screen.findByText(/Welcome, Portal Customer/);
     assert.equal(screen.queryByRole("button", { name: "Subscription" }), null);
+    assert.ok(
+      screen.getByRole("complementary", { name: "Customer navigation" }),
+    );
+    assert.equal(
+      screen.getByRole("navigation", { name: "Customer sections" })
+        .querySelectorAll("button").length,
+      5,
+    );
     assert.equal(
       requests.some((path) => /subscription|billing/i.test(path)),
       false,
@@ -149,6 +157,14 @@ test("customer portal omits subscriptions while preserving business invoices and
     fireEvent.click(screen.getAllByRole("button", { name: "Payments" })[0]);
     await screen.findByRole("heading", { name: "Payment history" });
     assert.ok(screen.getByText("BUS-RCP-001"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Open navigation menu" }));
+    assert.ok(await screen.findByRole("dialog", { name: "Customer navigation" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close navigation" }));
+    assert.equal(
+      screen.queryByRole("dialog", { name: "Customer navigation" }),
+      null,
+    );
   } finally {
     globalThis.fetch = originalFetch;
   }

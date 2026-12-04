@@ -1,8 +1,10 @@
 import ThemeToggle from './components/ThemeToggle';
+import AnimatedCounter from './components/AnimatedCounter';
 import React, { lazy, Suspense, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { apiDownload, apiRequest } from './services/api';
 import { getStaffLoginErrorMessage, validateStaffLogin } from './services/staff-login';
 import { getThemeClasses } from './theme';
+import { beginThemeTransition } from './services/theme-transition';
 import { resolveDashboardDateRange } from './services/dashboard-date-range';
 import {
   canAccessOrganizationBillingPortal,
@@ -35,6 +37,7 @@ import StaffPasswordRecovery from './components/StaffPasswordRecovery';
 import AIAssistant from './components/AIAssistant';
 import DataTableTools from './components/DataTableTools';
 import PublicLandingPage from './components/PublicLandingPage';
+import CinematicIntro from './components/CinematicIntro';
 import PortalLoginBranding from './components/PortalLoginBranding';
 import {
   LayoutDashboard, Users, FileText, Upload, Receipt, Clock,
@@ -133,6 +136,28 @@ const formatDashboardCurrencyBreakdown = (metrics, field) =>
         .map((metric) => formatDashboardCurrency(metric[field], metric.currency))
         .join(' • ')
     : 'N/A';
+
+function AnimatedCurrencyBreakdown({ metrics, field, prefersReducedMotion }) {
+  if (!metrics?.length) return 'N/A';
+
+  return metrics.map((metric, index) => {
+    const amount = Number(metric[field]);
+    return (
+      <React.Fragment key={`${metric.currency}-${index}`}>
+        {index > 0 && ' • '}
+        {Number.isFinite(amount) ? (
+          <AnimatedCounter
+            value={amount}
+            format={(value) => formatDashboardCurrency(value, metric.currency)}
+            prefersReducedMotion={prefersReducedMotion}
+          />
+        ) : (
+          formatDashboardCurrency(metric[field], metric.currency)
+        )}
+      </React.Fragment>
+    );
+  });
+}
 
 const formatDashboardRateBreakdown = (metrics) =>
   metrics?.length
@@ -523,6 +548,117 @@ export default function App() {
     return () => mediaQuery.removeListener(handleChange);
   }, []);
 
+  useEffect(() => {
+    if (
+      prefersReducedMotion ||
+      typeof window === 'undefined' ||
+      typeof document === 'undefined' ||
+      typeof window.requestAnimationFrame !== 'function' ||
+      window.matchMedia?.('(pointer: coarse)')?.matches === true
+    ) {
+      return undefined;
+    }
+
+    let frameId = 0;
+    let pointerX = 0;
+    let pointerY = 0;
+    let spotlightTarget = null;
+    let magneticTarget = null;
+
+    const clearSpotlight = () => {
+      if (spotlightTarget?.classList.contains('landing-showcase-card')) {
+        spotlightTarget.style.setProperty('--auron-tilt-x', '0deg');
+        spotlightTarget.style.setProperty('--auron-tilt-y', '0deg');
+      }
+      spotlightTarget?.classList.remove('auron-spotlight-active');
+      spotlightTarget = null;
+    };
+    const clearMagnetic = () => {
+      magneticTarget?.style.setProperty('--auron-magnetic-x', '0px');
+      magneticTarget?.style.setProperty('--auron-magnetic-y', '0px');
+      magneticTarget = null;
+    };
+    const handlePointerMove = (event) => {
+      if (event.pointerType && event.pointerType !== 'mouse') return;
+
+      const eventTarget = event.target;
+      const nextSpotlight = eventTarget?.closest?.('[data-auron-spotlight]') || null;
+      const candidateMagnetic = eventTarget?.closest?.('[data-auron-magnetic]') || null;
+      const nextMagnetic = candidateMagnetic?.matches(':disabled') ? null : candidateMagnetic;
+
+      if (nextSpotlight !== spotlightTarget) {
+        clearSpotlight();
+        spotlightTarget = nextSpotlight;
+        spotlightTarget?.classList.add('auron-spotlight-active');
+      }
+      if (nextMagnetic !== magneticTarget) {
+        clearMagnetic();
+        magneticTarget = nextMagnetic;
+      }
+      if (!spotlightTarget && !magneticTarget) return;
+
+      pointerX = event.clientX;
+      pointerY = event.clientY;
+      if (frameId) return;
+
+      frameId = window.requestAnimationFrame(() => {
+        frameId = 0;
+        if (spotlightTarget) {
+          const bounds = spotlightTarget.getBoundingClientRect();
+          const x = Math.max(0, Math.min(100, ((pointerX - bounds.left) / (bounds.width || 1)) * 100));
+          const y = Math.max(0, Math.min(100, ((pointerY - bounds.top) / (bounds.height || 1)) * 100));
+          spotlightTarget.style.setProperty('--auron-spotlight-x', `${x}%`);
+          spotlightTarget.style.setProperty('--auron-spotlight-y', `${y}%`);
+          if (spotlightTarget.classList.contains('landing-showcase-card')) {
+            const tiltX = ((pointerY - bounds.top) / (bounds.height || 1) - 0.5) * -4;
+            const tiltY = ((pointerX - bounds.left) / (bounds.width || 1) - 0.5) * 4;
+            spotlightTarget.style.setProperty('--auron-tilt-x', `${tiltX.toFixed(2)}deg`);
+            spotlightTarget.style.setProperty('--auron-tilt-y', `${tiltY.toFixed(2)}deg`);
+          }
+        }
+        if (magneticTarget) {
+          const bounds = magneticTarget.getBoundingClientRect();
+          const x = ((pointerX - bounds.left) / (bounds.width || 1) - 0.5) * 6;
+          const y = ((pointerY - bounds.top) / (bounds.height || 1) - 0.5) * 6;
+          magneticTarget.style.setProperty('--auron-magnetic-x', `${x.toFixed(2)}px`);
+          magneticTarget.style.setProperty('--auron-magnetic-y', `${y.toFixed(2)}px`);
+        }
+      });
+    };
+    const handlePointerOut = (event) => {
+      const nextTarget = event.relatedTarget;
+      if (
+        spotlightTarget &&
+        (!nextTarget || !(nextTarget instanceof Node) || !spotlightTarget.contains(nextTarget))
+      ) {
+        clearSpotlight();
+      }
+      if (
+        magneticTarget &&
+        (!nextTarget || !(nextTarget instanceof Node) || !magneticTarget.contains(nextTarget))
+      ) {
+        clearMagnetic();
+      }
+    };
+    const handleWindowBlur = () => {
+      clearSpotlight();
+      clearMagnetic();
+    };
+
+    document.addEventListener('pointermove', handlePointerMove, { passive: true });
+    document.addEventListener('pointerout', handlePointerOut);
+    window.addEventListener('blur', handleWindowBlur);
+
+    return () => {
+      document.removeEventListener('pointermove', handlePointerMove);
+      document.removeEventListener('pointerout', handlePointerOut);
+      window.removeEventListener('blur', handleWindowBlur);
+      if (frameId) window.cancelAnimationFrame(frameId);
+      clearSpotlight();
+      clearMagnetic();
+    };
+  }, [prefersReducedMotion]);
+
   // Auth & Portal Mode: 'admin' | 'customer' | 'auth'
   const [portalMode, setPortalMode] = useState('auth');
   const [initialPublicRoute] = useState(() => resolvePublicRoute({
@@ -822,6 +958,9 @@ const handleOrganizationRegistration = async (event) => {
             ...response.settings,
             companyName: response.settings.legalName || '',
           });
+          setDarkMode(
+            (response.settings.themeMode || EMPTY_ORGANISATION_SETTINGS.themeMode) === 'dark',
+          );
         }
       })
       .catch((error) => {
@@ -955,11 +1094,6 @@ const handleOrganizationRegistration = async (event) => {
       setOrgLogoUploading(false);
     }
   };
-  // Sync Organisation Theme with Dashboard Theme
-useEffect(() => {
-  setDarkMode(orgSettings.themeMode === 'dark');
-}, [orgSettings.themeMode]);
-
 // Keep Organisation Theme updated from Dashboard toggle
 useEffect(() => {
   const currentMode = darkMode ? 'dark' : 'light';
@@ -3282,7 +3416,13 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
          <span className="inline-block px-2.5 py-1 rounded-md bg-[#E50914]/15 text-[#E50914] text-xs font-bold mb-2">
               Enterprise AR & Collection OS
             </span>
-            <h1 className="text-2xl font-bold">Sign in to Auron Collect</h1>
+            <h1 className="text-2xl font-bold">
+              {authTab === 'register'
+                ? 'Create your business account'
+                : authTab === 'customer'
+                  ? 'Customer sign in'
+                  : 'Sign in to Auron Collect'}
+            </h1>
             <p className={`text-xs mt-1 ${textMuted}`}>
               Track Every Invoice. Follow Up Smarter. Collect Faster.
             </p>
@@ -3314,12 +3454,21 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
   </button>
 </div>
 
-{authTab !== 'customer' && <div className="text-center mb-6">
+{authTab === 'staff' && <div className="text-center mb-6">
   <button
     onClick={() => setAuthTab('register')}
     className="text-xs font-semibold text-[#E50914] hover:underline"
   >
     Business Sign Up
+  </button>
+</div>}
+{authTab === 'register' && <div className="text-center mb-6">
+  <button
+    type="button"
+    onClick={() => setAuthTab('staff')}
+    className="text-xs font-semibold text-[#E50914] hover:underline"
+  >
+    Already have a business account? Sign in
   </button>
 </div>}
 
@@ -3423,8 +3572,10 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
                   />
                   <button
                     type="button"
+                    aria-label={showPassword ? 'Hide password' : 'Show password'}
+                    aria-pressed={showPassword}
                     onClick={() => setShowPassword(!showPassword)}
-                    className={`absolute right-3 top-2.5 ${textMuted}`}
+                    className={`absolute right-1 top-1 grid h-9 w-9 place-items-center rounded-lg ${textMuted}`}
                   >
                     {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                   </button>
@@ -3439,6 +3590,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
   type="submit"
   disabled={isLoggingIn}
   aria-busy={isLoggingIn}
+  data-auron-effects
   className="w-full py-3 rounded-xl bg-[#E50914] hover:bg-[#B00020] text-white font-bold text-xs transition shadow-lg shadow-[#E50914]/25 disabled:opacity-60"
 >
   {isLoggingIn ? 'Signing In...' : 'Access Business Portal'}
@@ -3483,7 +3635,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
                   onChange={(e) => setRegForm({ ...regForm, confirmPassword: e.target.value })}
                   className={`w-full p-2 rounded-xl border text-xs ${bgSurface}`} />
               </div>
-              <button type="submit" disabled={isLoggingIn}
+              <button type="submit" data-auron-effects disabled={isLoggingIn}
                 className="w-full py-2.5 rounded-xl bg-[#E50914] hover:bg-[#B00020] text-white font-bold text-xs transition mt-2 disabled:opacity-60">
                 {isLoggingIn ? 'Creating Account...' : 'Create Organization Account'}
               </button>
@@ -3524,20 +3676,24 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
     if (!customerSessionActive) return null;
 
     return (
-      <Suspense fallback={<div className={`min-h-screen grid place-items-center ${customerTheme.bgCanvas}`} role="status">Loading customer portal…</div>}>
-        <CustomerPortal
-          user={customerUser}
-          onSessionExpired={() => clearCustomerSession('Your customer session expired. Please sign in again.')}
-          onLogout={(message) => clearCustomerSession(message || 'You have been signed out.')}
-          darkMode={customerDarkMode}
-          setDarkMode={setCustomerDarkMode}
-          bgCanvas={customerTheme.bgCanvas}
-          bgCard={customerTheme.bgCard}
-          bgSurface={customerTheme.bgSurface}
-          textMuted={customerTheme.textMuted}
-          borderSubtle={customerTheme.borderSubtle}
-        />
-      </Suspense>
+      <>
+        <CinematicIntro portal="customer" />
+        <Suspense fallback={<div className={`min-h-screen grid place-items-center ${customerTheme.bgCanvas}`} role="status">Loading customer portal…</div>}>
+          <CustomerPortal
+            user={customerUser}
+            onSessionExpired={() => clearCustomerSession('Your customer session expired. Please sign in again.')}
+            onLogout={(message) => clearCustomerSession(message || 'You have been signed out.')}
+            darkMode={customerDarkMode}
+            setDarkMode={setCustomerDarkMode}
+            bgCanvas={customerTheme.bgCanvas}
+            bgCard={customerTheme.bgCard}
+            bgSurface={customerTheme.bgSurface}
+            textMuted={customerTheme.textMuted}
+            borderSubtle={customerTheme.borderSubtle}
+            prefersReducedMotion={prefersReducedMotion}
+          />
+        </Suspense>
+      </>
     );
   }
   // --- ADMIN WORKSPACE NAVIGATION ITEMS ---
@@ -3573,6 +3729,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
       className={`app-admin-shell min-h-screen flex flex-col ${bgCanvas}`}
       data-theme={darkMode ? 'dark' : 'light'}
     >
+      <CinematicIntro portal="business" />
       {/* Toast Notification Banner */}
       {toastMessage && (
         <div
@@ -3583,6 +3740,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
                 ? 'bg-rose-700'
                 : 'bg-[#E50914]'
           } text-white px-4 py-3 rounded-xl shadow-2xl text-xs font-semibold flex items-center space-x-2`}
+          data-toast-type={toastMessage.type}
           role="status"
           aria-live="polite"
         >
@@ -3612,6 +3770,7 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
   }}
   darkMode={darkMode}
   setDarkMode={setDarkMode}
+  mobileMenuOpen={mobileMenuOpen}
   bgCard={bgCard}
   bgSurface={bgSurface}
   textMuted={textMuted}
@@ -3623,19 +3782,30 @@ const handleOrganizationAutoRenew = async (subscription, enabled) => {
       <div className="flex flex-1 overflow-hidden">
         {/* MOBILE SLIDE-OVER DRAWER */}
         <div
+          id="business-mobile-navigation"
           aria-hidden={!mobileMenuOpen}
           inert={!mobileMenuOpen}
           className={`app-mobile-navigation fixed inset-0 z-50 lg:hidden flex bg-black/70 backdrop-blur-xs transition-opacity duration-200 ease-out ${
             mobileMenuOpen ? 'opacity-100' : 'pointer-events-none opacity-0'
           }`}
         >
-            <div className={`w-72 h-full p-4 flex flex-col justify-between overflow-y-auto transition-transform duration-200 ease-out ${bgCard} ${
+            <div
+              role="dialog"
+              aria-modal="true"
+              aria-label="Business navigation"
+              className={`w-72 h-full p-4 flex flex-col justify-between overflow-y-auto transition-transform duration-200 ease-out ${bgCard} ${
               mobileMenuOpen ? 'translate-x-0' : '-translate-x-full'
-            }`}>
+            }`}
+            >
               <div>
                 <div className="flex items-center justify-between pb-4 mb-4 border-b border-gray-800/30">
                   <span className="font-extrabold text-sm text-[#E50914]">AURON COLLECT</span>
-                  <button onClick={() => setMobileMenuOpen(false)} className="p-1.5 rounded-lg">
+                  <button
+                    type="button"
+                    aria-label="Close business navigation"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="p-1.5 rounded-lg"
+                  >
                     <X className="w-5 h-5" />
                   </button>
                 </div>
@@ -3782,6 +3952,8 @@ secondaryColor={orgSettings.secondaryColor}
 
                   <button
                     onClick={() => handleTriggerReminders()}
+                    data-auron-effects
+                    data-auron-magnetic
                     className="px-3.5 py-2 rounded-xl bg-[#E50914] hover:bg-[#B00020] text-white text-xs font-bold flex items-center space-x-1.5 transition"
                   >
                     <Send className="w-3.5 h-3.5" />
@@ -3803,13 +3975,13 @@ secondaryColor={orgSettings.secondaryColor}
 
               {/* Financial KPIs are server-calculated and shown per currency. */}
               <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4 kpi-stagger">
-                <div className={`p-5 rounded-2xl border ${bgCard} card-animate`}>
+                <div data-auron-spotlight className={`p-5 rounded-2xl border ${bgCard} card-animate`}>
                   <div className="flex justify-between items-start">
                     <p className={`text-xs font-semibold uppercase ${textMuted}`}>Total Outstanding</p>
                     <DollarSign className="w-4 h-4 text-[#E50914]" />
                   </div>
                   <h3 className="text-xl font-extrabold mt-2 break-words leading-7">
-                    {formatDashboardCurrencyBreakdown(kpis.currencies, 'totalOutstanding')}
+                    <AnimatedCurrencyBreakdown metrics={kpis.currencies} field="totalOutstanding" prefersReducedMotion={prefersReducedMotion} />
                   </h3>
                   <p className={`text-[11px] mt-1 ${textMuted}`}>
                     <span title="Per currency for invoices issued in the selected date range: valid posted allocations divided by invoice totals less approved credit adjustments.">
@@ -3819,25 +3991,25 @@ secondaryColor={orgSettings.secondaryColor}
                   </p>
                 </div>
 
-                <div className={`p-5 rounded-2xl border border-[#E50914]/50 relative overflow-hidden ${bgCard} card-animate`}>
+                <div data-auron-spotlight className={`p-5 rounded-2xl border border-[#E50914]/50 relative overflow-hidden ${bgCard} card-animate`}>
                   <div className="absolute top-0 right-0 w-1.5 h-full bg-[#E50914]" />
                   <div className="flex justify-between items-start">
                     <p className={`text-xs font-semibold uppercase ${textMuted}`}>Total Overdue</p>
                     <AlertCircle className="w-4 h-4 text-[#E50914]" />
                   </div>
                   <h3 className="text-xl font-extrabold text-[#E50914] mt-2 break-words leading-7">
-                    {formatDashboardCurrencyBreakdown(kpis.currencies, 'overdueAmount')}
+                    <AnimatedCurrencyBreakdown metrics={kpis.currencies} field="overdueAmount" prefersReducedMotion={prefersReducedMotion} />
                   </h3>
                   <p className="text-[11px] text-[#E50914] mt-1">Open balances requiring collection</p>
                 </div>
 
-                <div className={`p-5 rounded-2xl border ${bgCard} card-animate`}>
+                <div data-auron-spotlight className={`p-5 rounded-2xl border ${bgCard} card-animate`}>
                   <div className="flex justify-between items-start">
                     <p className={`text-xs font-semibold uppercase ${textMuted}`}>Collected ({dashboardDateRange.label})</p>
                     <CheckCircle2 className="w-4 h-4 text-emerald-400" />
                   </div>
                   <h3 className="text-xl font-extrabold text-emerald-400 mt-2 break-words leading-7">
-                    {formatDashboardCurrencyBreakdown(kpis.currencies, 'collectionsInRange')}
+                    <AnimatedCurrencyBreakdown metrics={kpis.currencies} field="collectionsInRange" prefersReducedMotion={prefersReducedMotion} />
                   </h3>
                   <p
                     className={`text-[11px] mt-1 ${textMuted}`}
@@ -3847,7 +4019,7 @@ secondaryColor={orgSettings.secondaryColor}
                   </p>
                 </div>
 
-                <div className={`p-5 rounded-2xl border ${bgCard} card-animate`}>
+                <div data-auron-spotlight className={`p-5 rounded-2xl border ${bgCard} card-animate`}>
                   <div className="flex justify-between items-start">
                     <p className={`text-xs font-semibold uppercase ${textMuted}`}>Expected (PTPs in range)</p>
                     <Handshake className="w-4 h-4 text-amber-400" />
@@ -3856,7 +4028,14 @@ secondaryColor={orgSettings.secondaryColor}
                     {formatDashboardCurrencyBreakdown(kpis.currencies, 'expectedPromiseAmount')}
                   </h3>
                   <p className={`text-[11px] mt-1 ${textMuted}`}>
-                    {kpis.promisesDue ?? 'N/A'} Due in range • <span className="text-[#E50914] font-bold">{kpis.brokenPromises ?? 'N/A'} Broken</span>
+                    {kpis.promisesDue == null
+                      ? 'N/A'
+                      : <AnimatedCounter value={kpis.promisesDue} prefersReducedMotion={prefersReducedMotion} />}
+                    {' '}Due in range • <span className="text-[#E50914] font-bold">
+                      {kpis.brokenPromises == null
+                        ? 'N/A'
+                        : <AnimatedCounter value={kpis.brokenPromises} prefersReducedMotion={prefersReducedMotion} />}
+                    </span> Broken
                   </p>
                 </div>
               </div>
@@ -3864,8 +4043,36 @@ secondaryColor={orgSettings.secondaryColor}
               {/* Charts Row */}
               <Suspense
                 fallback={
-                  <div className={`grid min-h-64 place-items-center rounded-2xl border ${bgCard}`} role="status">
-                    <span className={`text-xs ${textMuted}`}>Loading dashboard charts…</span>
+                  <div
+                    className="grid min-h-[22rem] grid-cols-1 gap-6 lg:grid-cols-3"
+                    role="status"
+                    aria-label="Loading dashboard charts"
+                  >
+                    <div className={`chart-loading min-h-[22rem] rounded-2xl border p-5 lg:col-span-2 ${bgCard}`} aria-hidden="true">
+                      {["3rem", "5rem", "4rem", "8rem", "6rem", "10rem", "5rem"].map((height, index) => (
+                        <span
+                          key={index}
+                          className="chart-loading__bar"
+                          style={{
+                            "--chart-loading-height": height,
+                            "--chart-loading-delay": `${index * 70}ms`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <div className={`chart-loading min-h-[22rem] rounded-2xl border p-5 ${bgCard}`} aria-hidden="true">
+                      {["4rem", "7rem", "5rem", "9rem", "6rem", "3rem"].map((height, index) => (
+                        <span
+                          key={index}
+                          className="chart-loading__bar"
+                          style={{
+                            "--chart-loading-height": height,
+                            "--chart-loading-delay": `${index * 70}ms`,
+                          }}
+                        />
+                      ))}
+                    </div>
+                    <span className="sr-only">Loading dashboard charts…</span>
                   </div>
                 }
               >
@@ -4274,9 +4481,12 @@ secondaryColor={orgSettings.secondaryColor}
   <select
     value={orgSettings.themeMode}
     disabled={!canEditOrganisationTheme || orgSettingsLoading || Boolean(orgSettingsLoadError)}
-    onChange={(e) =>
-      setOrgSettings({ ...orgSettings, themeMode: e.target.value })
-    }
+    onChange={(e) => {
+      const themeMode = e.target.value;
+      setOrgSettings({ ...orgSettings, themeMode });
+      if (darkMode !== (themeMode === 'dark')) beginThemeTransition();
+      setDarkMode(themeMode === 'dark');
+    }}
     className={`w-full p-2.5 rounded-xl border text-xs ${bgSurface}`}
   >
     <option value="dark">Dark Mode</option>

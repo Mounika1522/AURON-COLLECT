@@ -11,6 +11,7 @@ import {
 import CustomerPortalHeader from "./CustomerPortalHeader";
 import CustomerAuronAssistant from "./CustomerAuronAssistant";
 import DataTableTools from "./DataTableTools";
+import AnimatedCounter from "./AnimatedCounter";
 import { apiDownload, apiRequest } from "../services/api";
 
 const formatCurrency = (value, currency = "INR") => {
@@ -24,6 +25,8 @@ const formatCurrency = (value, currency = "INR") => {
     return `${currency} ${Number(value || 0).toFixed(2)}`;
   }
 };
+
+const formatCount = (value) => new Intl.NumberFormat("en-IN").format(Math.round(value));
 
 const formatDate = (value) => {
   if (!value) return "—";
@@ -45,7 +48,8 @@ export default function CustomerPortal({
   bgCard,
   bgSurface,
   textMuted,
-  borderSubtle
+  borderSubtle,
+  prefersReducedMotion = false
 }) {
   const [activeTab, setActiveTab] = useState("overview");
   const [dashboard, setDashboard] = useState(null);
@@ -408,12 +412,40 @@ export default function CustomerPortal({
             </section>
             <div className="grid auto-rows-fr gap-4 sm:grid-cols-2 xl:grid-cols-4 kpi-stagger">
               {[
-                { label: "Total invoices", value: dashboard?.totalInvoices, caption: "Invoices on your account", icon: FileText },
-                { label: "Outstanding amount", value: formatCurrency(dashboard?.outstandingAmount), caption: "Current balance due", icon: CircleDollarSign },
-                { label: "Paid amount", value: formatCurrency(dashboard?.paidAmount), caption: "Payments allocated", icon: CreditCard },
-                { label: "Overdue amount", value: formatCurrency(dashboard?.overdueAmount), caption: "Past-due invoices", icon: AlertTriangle }
-              ].map(({ label, value, caption, icon: Icon }) => (
-                <section key={label} className={`${panelClass} flex min-h-36 flex-col justify-between`}>
+                {
+                  label: "Total invoices",
+                  value: dashboard?.totalInvoices,
+                  counterValue: dashboard?.totalInvoices,
+                  formatCounter: formatCount,
+                  caption: "Invoices on your account",
+                  icon: FileText
+                },
+                {
+                  label: "Outstanding amount",
+                  value: formatCurrency(dashboard?.outstandingAmount),
+                  counterValue: dashboard?.outstandingAmount,
+                  formatCounter: formatCurrency,
+                  caption: "Current balance due",
+                  icon: CircleDollarSign
+                },
+                {
+                  label: "Paid amount",
+                  value: formatCurrency(dashboard?.paidAmount),
+                  counterValue: dashboard?.paidAmount,
+                  formatCounter: formatCurrency,
+                  caption: "Payments allocated",
+                  icon: CreditCard
+                },
+                {
+                  label: "Overdue amount",
+                  value: formatCurrency(dashboard?.overdueAmount),
+                  counterValue: dashboard?.overdueAmount,
+                  formatCounter: formatCurrency,
+                  caption: "Past-due invoices",
+                  icon: AlertTriangle
+                }
+              ].map(({ label, value, counterValue, formatCounter, caption, icon: Icon }) => (
+                <section key={label} data-auron-spotlight className={`${panelClass} flex min-h-36 flex-col justify-between`}>
                   <div className="flex items-start justify-between gap-3">
                     <p className={`text-[10px] font-bold uppercase tracking-[0.12em] ${textMuted}`}>{label}</p>
                     <span className="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-[#E50914]/10 text-[#E50914]">
@@ -421,7 +453,17 @@ export default function CustomerPortal({
                     </span>
                   </div>
                   <div>
-                    <p className="mt-4 break-words text-xl font-extrabold tabular-nums sm:text-2xl">{value ?? "—"}</p>
+                    <p className="mt-4 break-words text-xl font-extrabold tabular-nums sm:text-2xl">
+                      {counterValue !== null &&
+                      counterValue !== undefined &&
+                      Number.isFinite(Number(counterValue)) ? (
+                        <AnimatedCounter
+                          value={counterValue}
+                          format={formatCounter}
+                          prefersReducedMotion={prefersReducedMotion}
+                        />
+                      ) : value ?? "—"}
+                    </p>
                     <p className={`mt-1 text-[11px] ${textMuted}`}>{caption}</p>
                   </div>
                 </section>

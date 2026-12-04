@@ -14,7 +14,10 @@ export default function AdminSidebar({
 }) {
   return (
     <aside
-  style={{ backgroundColor: sidebarColor }}
+  style={{
+    backgroundColor: sidebarColor,
+    '--portal-accent': primaryColor || '#E50914',
+  }}
   className={`app-admin-sidebar w-64 border-r hidden lg:flex flex-col justify-between p-3 overflow-y-auto ${bgCard}`}
 >
       <div className="space-y-3">
